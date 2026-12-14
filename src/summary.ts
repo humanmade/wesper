@@ -1,5 +1,5 @@
 import type { ContextWarning, SiteContext, Summary } from './types.js';
-import { nativeTokenCoverage } from './consumer.js';
+import { blockRegistryCoverage, nativeTokenCoverage } from './consumer.js';
 import {
   REQUIRED_STRICT_SURFACES,
   allWarnings,
@@ -22,7 +22,15 @@ export function summarize(context: SiteContext): Summary {
   const coverage = {
     ...Object.fromEntries(surfaceCoverage.map(({ surface, status }) => [surface, status])),
     nativeTokens: nativeTokenCoverage(context).coverage,
+    blockMembership: blockRegistryCoverage(context).coverage,
   };
+  const blockOwners = { matched: 0, ambiguous: 0, unknown: 0, unreported: 0 };
+  for (const { owner } of context.blocks?.types ?? []) {
+    if (!owner) blockOwners.unreported++;
+    else if (owner.status === 'matched') blockOwners.matched++;
+    else if (owner.reason === 'ambiguous_metadata') blockOwners.ambiguous++;
+    else blockOwners.unknown++;
+  }
   const bindingWork = bindingWorkFor(surfaceCoverage);
   const supportedWork = [...bindingWork.supported, ...surfaceCoverage.flatMap((item) => supportedWorkFor(item.surface, item.status))];
   const unknownWork = [...bindingWork.unknown, ...surfaceCoverage.flatMap((item) => unknownWorkFor(item.surface, item.status))];
@@ -46,6 +54,7 @@ export function summarize(context: SiteContext): Summary {
       imageSizes: context.media ? (context.media.imageSizes?.length ?? 0) : 'absent',
       warnings: warnings.length,
     },
+    ...(context.blocks ? { blockOwners } : {}),
     bindingReadiness: {
       supportedAttributes: context.bindings?.supportedAttributes ?? {},
       fieldsByPostType,
@@ -78,6 +87,9 @@ export function formatSummaryMarkdown(context: SiteContext): string {
     `- Plugins: ${formatCount(summary.counts.plugins)}`,
     `- Image sizes: ${formatCount(summary.counts.imageSizes)}`,
     `- Warnings: ${summary.counts.warnings}`,
+    ...(summary.blockOwners ? [
+      `- Block metadata owners: ${summary.blockOwners.matched} matched, ${summary.blockOwners.ambiguous} ambiguous, ${summary.blockOwners.unknown} unknown, ${summary.blockOwners.unreported} unreported`,
+    ] : []),
     ``,
     `## Evidence`,
     ``,

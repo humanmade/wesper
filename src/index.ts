@@ -12,6 +12,7 @@ export { orderManifestForJson, stringifyManifest } from './serialize.js';
 export { parseThemeJsonSettings, type ThemeToken, type ThemeTokenKind, type ThemeTokenOrigin, type DuotonePreset } from './theme.js';
 export { summarize, formatSummaryMarkdown } from './summary.js';
 export {
+  blockRegistryCoverage,
   focusContext,
   lookupBlock,
   lookupField,

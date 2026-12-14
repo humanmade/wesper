@@ -564,6 +564,9 @@ export const summarySchema = z.object({
     imageSizes: summaryCountSchema,
     warnings: z.number(),
   }),
+  blockOwners: z.object({
+    matched: z.number(), ambiguous: z.number(), unknown: z.number(), unreported: z.number(),
+  }).optional(),
   bindingReadiness: z.object({
     supportedAttributes: z.record(z.string(), z.array(z.string())),
     fieldsByPostType: z.record(z.string(), z.number()),

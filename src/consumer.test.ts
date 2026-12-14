@@ -94,6 +94,21 @@ describe('consumer helpers', () => {
     expect(lookupField(partialContext, { postType: 'product', key: 'missing' })).toMatchObject({ status: 'unknown', coverage: 'partial' });
   });
 
+  it('isolates per-block gaps from membership and counts ambiguous metadata separately', () => {
+    const raw = rawFixture();
+    raw.blocks.types[0].owner = { status: 'unknown', reason: 'ambiguous_metadata' };
+    raw.warnings = [warning('blocks.provides_context_attribute_missing', 'blocks.types.core/image.providesContext.url', 'partial')];
+    const context = parse(raw);
+    expect(lookupBlock(context, 'core/image').coverage).toBe('partial');
+    expect(lookupBlock(context, 'core/paragraph').coverage).toBe('complete');
+    expect(lookupBlock(context, 'missing/block').status).toBe('absent');
+    expect(summarize(context)).toMatchObject({
+      coverage: { blocks: 'partial', blockMembership: 'complete' },
+      blockOwners: { matched: 0, ambiguous: 1, unknown: 0, unreported: 1 },
+    });
+    expect(formatSummaryMarkdown(context)).toContain('1 ambiguous');
+  });
+
   it('preserves the legacy non-core classification without deriving block ownership', () => {
     const raw = rawFixture();
     raw.blocks.types.push({

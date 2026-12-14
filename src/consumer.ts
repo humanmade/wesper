@@ -92,9 +92,28 @@ export function lookupNativeToken(context: SiteContext, reference: NativeTokenRe
 
 /** Look up a registered block type. */
 export function lookupBlock(context: SiteContext, name: string): LookupResult<BlockType> {
-  const evidence = surfaceEvidence(context, 'blocks');
   const value = context.blocks?.types.find((block) => block.name === name);
-  return lookupResult(context, evidence, value);
+  return lookupResult(context, blockRegistryCoverage(context, value?.name), value);
+}
+
+/** Registry membership survives gaps in individual block definitions.
+ * Keep unknown warning codes conservative and strict collection unchanged. */
+export function blockRegistryCoverage(context: SiteContext, name?: string): RegistryCoverage {
+  const evidence = surfaceEvidence(context, 'blocks');
+  const warnings = evidence.warnings.filter((warning) => {
+    if (warning.coverage !== 'partial') return true;
+    if (warning.code === 'blocks.owner_scan_incomplete' || warning.code === 'blocks.rest_legacy_metadata_unavailable') {
+      return name !== undefined;
+    }
+    if (warning.code === 'blocks.provides_context_attribute_missing' || warning.code === 'blocks.style_conflict') {
+      if (!warning.surface.startsWith('blocks.types.')) return true;
+      return name !== undefined && warning.surface.startsWith(`blocks.types.${name}.`);
+    }
+    return true;
+  });
+  const coverage = context.blocks && warnings.every((warning) => warning.coverage === 'complete')
+    ? 'complete' : evidence.coverage;
+  return { surface: 'blocks', coverage, warnings };
 }
 
 /** Look up a reported field, retaining its collector-provided binding arguments verbatim. */
