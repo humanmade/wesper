@@ -68,6 +68,9 @@ function defaultRoutes(url: string): FetchStub | undefined {
       ],
     };
   }
+  if (path.includes('/wp/v2/taxonomies')) {
+    return { body: { topic: { slug: 'topic', name: 'Topics', types: ['post', 'page'], hierarchical: true } } };
+  }
   if (path.includes('/wp/v2/types')) {
     return {
       body: {
@@ -124,6 +127,25 @@ describe('REST collector', () => {
     expect(JSON.stringify(context.warnings)).not.toContain('get-site-context');
   });
 
+  it('retains REST-visible taxonomy associations without inferring public status or ownership', async () => {
+    stubFetch(defaultRoutes);
+    const context = await collect({ collector: 'rest', wpUrl: 'https://example.test' });
+    expect(context.contentModel?.taxonomies).toEqual([
+      { name: 'topic', label: 'Topics', objectTypes: ['page', 'post'], hierarchical: true, showInRest: true },
+    ]);
+    expect(context.warnings).toContainEqual(expect.objectContaining({ surface: 'contentModel.taxonomies', coverage: 'partial' }));
+  });
+
+  it.each([{ body: {}, status: 403, ok: false }, { body: { topic: { slug: 'topic' } } }])(
+    'isolates denied or invalid taxonomy evidence', async (failure) => {
+      stubFetch((url) => url.includes('/taxonomies') ? failure : defaultRoutes(url));
+      const context = await collect({ collector: 'rest', wpUrl: 'https://example.test' });
+      expect(context.contentModel?.postTypes[0]?.name).toBe('post');
+      expect(context.contentModel?.taxonomies).toBeUndefined();
+      expect(context.warnings).toContainEqual(expect.objectContaining({ surface: 'contentModel.taxonomies', coverage: 'unavailable' }));
+    },
+  );
+
   it('rejects strict REST collection when binding evidence is unavailable', async () => {
     stubFetch(defaultRoutes);
 
@@ -160,7 +182,7 @@ describe('REST collector', () => {
     expect(context.provenance.collectionMetrics).toMatchObject({
       latencyMs: expect.any(Number),
       responseBytes: expect.any(Number),
-      requests: 6,
+      requests: 7,
     });
     expect(context.provenance.collectionMetrics?.latencyMs).toBeGreaterThanOrEqual(0);
     expect(context.provenance.collectionMetrics?.responseBytes).toBeGreaterThan(0);
@@ -600,10 +622,10 @@ describe('REST collector', () => {
 
     const context = await collect({ collector: 'rest', wpUrl: 'https://example.test/subdir' });
 
-    expect(prettyRequests).toBe(6);
-    expect(routeFallbacks).toBe(6);
+    expect(prettyRequests).toBe(7);
+    expect(routeFallbacks).toBe(7);
     expect(context.blocks?.types).toHaveLength(2);
-    expect(context.provenance.collectionMetrics?.requests).toBe(12);
+    expect(context.provenance.collectionMetrics?.requests).toBe(14);
   });
 
   it('falls back to same-origin rest_route requests when a plain permalink returns HTML', async () => {
@@ -619,9 +641,9 @@ describe('REST collector', () => {
 
     const context = await collect({ collector: 'rest', wpUrl: 'https://example.test/subdir' });
 
-    expect(routeFallbacks).toBe(6);
+    expect(routeFallbacks).toBe(7);
     expect(context.blocks?.types).toHaveLength(2);
-    expect(context.provenance.collectionMetrics?.requests).toBe(12);
+    expect(context.provenance.collectionMetrics?.requests).toBe(14);
   });
 
   it('redacts secrets from collected settings', async () => {

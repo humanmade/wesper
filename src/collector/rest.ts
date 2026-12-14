@@ -111,6 +111,22 @@ export async function collectRest(options: CollectOptions): Promise<SiteContext>
       });
       return validatedSlice({ contentModel: { postTypes } });
     } },
+    { surface: 'contentModel.taxonomies', async run() {
+      // Core returns a slug-keyed object. _fields would project the outer keys.
+      const map = record(await readJson('wp/v2/taxonomies', undefined, { context: 'view' }));
+      if (!map) throw malformed();
+      const taxonomies = Object.entries(map).map(([name, item]) => {
+        const taxonomy = record(item);
+        if (!taxonomy || taxonomy.slug !== name) throw malformed();
+        return {
+          name, showInRest: true, objectTypes: taxonomy.types,
+          ...(hasOwn(taxonomy, 'name') ? { label: taxonomy.name } : {}),
+          ...(hasOwn(taxonomy, 'hierarchical') ? { hierarchical: taxonomy.hierarchical } : {}),
+        };
+      });
+      validatedSlice({ contentModel: { postTypes: [], taxonomies } });
+      return { taxonomies };
+    } },
     { surface: 'patterns', async run() {
       const patterns = await readJson('wp/v2/block-patterns/patterns', 'name,title,categories,block_types,post_types') as Array<Record<string, unknown>>;
       if (!Array.isArray(patterns) || patterns.some((pattern) => typeof pattern.name !== 'string')) throw malformed();
@@ -121,6 +137,16 @@ export async function collectRest(options: CollectOptions): Promise<SiteContext>
     const outcomes = await boundedAll(slices, concurrency);
     control.throwIfAborted();
     for (const [index, result] of outcomes.entries()) { const slice = slices[index]!; if (result.status === 'fulfilled') Object.assign(raw, result.value); else warnings.push(sliceWarning(slice.surface, result.reason)); }
+    // V1 requires a post-type registry for a content model. Never manufacture
+    // an empty one if only the taxonomy endpoint succeeded.
+    const model = record(raw.contentModel);
+    if (model && raw.taxonomies) {
+      model.taxonomies = raw.taxonomies;
+      warnings.push({ code: 'contentModel.rest_visible_taxonomies', severity: 'info',
+        surface: 'contentModel.taxonomies', coverage: 'partial',
+        message: 'Only REST-visible taxonomy definitions are reported. Registration ownership is unavailable.' });
+    }
+    delete raw.taxonomies;
     if (!('site' in raw)) raw.site = { url: root.site, environment: 'unknown', isMultisite: false };
     if ('theme' in raw) warnings.push({ code: 'theme.rest_theme_layer', severity: 'info', surface: 'theme.settings', message: 'REST global-styles returns the core, block, and theme layer; user customizations are not included. Use WP-CLI collection for merged effective settings.', coverage: 'partial' });
     if ('contentModel' in raw) warnings.push({ code: 'content_model.rest_meta_unavailable', severity: 'info', surface: 'contentModel', message: 'The types endpoint does not establish source-qualified binding fields. Use WP-CLI for registered field evidence.', coverage: 'partial' });
