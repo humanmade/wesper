@@ -11,7 +11,7 @@ import { CONTEXT_VERSION, SCHEMA_URL, CollectionTransportError, type ContextWarn
  * independent of the package and manifest compatibility versions; bump it only
  * when the collector's observed/normalized output semantics change.
  */
-export const COLLECTOR_VERSION = '0.2.3';
+export const COLLECTOR_VERSION = '0.3.0';
 
 export function normalizeCollectorOutput(
   raw: Record<string, unknown>,

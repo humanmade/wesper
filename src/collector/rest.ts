@@ -7,11 +7,6 @@ import { CONTEXT_VERSION, SCHEMA_URL, CollectionTransportError, UsageError, type
 const REQUEST_TIMEOUT_MS = 10_000;
 const DEFAULT_CONCURRENCY = 4;
 const DEFAULT_MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
-const CORE_POST_DATA_FIELDS = [
-  { name: 'date', key: 'date', source: 'core/post-data', args: { field: 'date' }, type: 'string', bindable: false },
-  { name: 'modified', key: 'modified', source: 'core/post-data', args: { field: 'modified' }, type: 'string', bindable: false },
-  { name: 'link', key: 'link', source: 'core/post-data', args: { field: 'link' }, type: 'string', bindable: false },
-];
 type JsonResult = { value: unknown; bytes: number };
 type Slice = { surface: string; run(): Promise<Record<string, unknown>> };
 type RestRoot = { site: string; endpoint(path: string, fields?: string, extra?: Record<string, string>): string; fallback(path: string, fields?: string, extra?: Record<string, string>): string | undefined };
@@ -100,7 +95,21 @@ export async function collectRest(options: CollectOptions): Promise<SiteContext>
         types = await readJson('wp/v2/types');
       }
       const typeMap = record(types); if (!typeMap) throw malformed();
-      return validatedSlice({ contentModel: { postTypes: Object.entries(typeMap).map(([name, value]) => { const type = record(value); if (!type) throw malformed(); return { name, ...(hasOwn(type, 'name') ? { label: type.name } : {}), showInRest: true, ...(hasOwn(type, 'hierarchical') ? { hierarchical: type.hierarchical } : {}), ...(hasOwn(type, 'supports') ? { supports: emptyArrayMap(type.supports) } : {}), ...(hasOwn(type, 'taxonomies') ? { taxonomies: type.taxonomies } : {}), fields: CORE_POST_DATA_FIELDS.map((field) => ({ ...field, args: { ...field.args } })) }; }) } });
+      const postTypes = Object.entries(typeMap).map(([name, value]) => {
+        const type = record(value);
+        if (!type) throw malformed();
+        return {
+          name,
+          ...(hasOwn(type, 'name') ? { label: type.name } : {}),
+          showInRest: true,
+          ...(hasOwn(type, 'hierarchical') ? { hierarchical: type.hierarchical } : {}),
+          ...(hasOwn(type, 'supports') ? { supports: emptyArrayMap(type.supports) } : {}),
+          ...(hasOwn(type, 'taxonomies') ? { taxonomies: type.taxonomies } : {}),
+          // The types endpoint cannot attest a binding source or its arguments.
+          fields: [],
+        };
+      });
+      return validatedSlice({ contentModel: { postTypes } });
     } },
     { surface: 'patterns', async run() {
       const patterns = await readJson('wp/v2/block-patterns/patterns', 'name,title,categories,block_types,post_types') as Array<Record<string, unknown>>;
@@ -114,7 +123,7 @@ export async function collectRest(options: CollectOptions): Promise<SiteContext>
     for (const [index, result] of outcomes.entries()) { const slice = slices[index]!; if (result.status === 'fulfilled') Object.assign(raw, result.value); else warnings.push(sliceWarning(slice.surface, result.reason)); }
     if (!('site' in raw)) raw.site = { url: root.site, environment: 'unknown', isMultisite: false };
     if ('theme' in raw) warnings.push({ code: 'theme.rest_theme_layer', severity: 'info', surface: 'theme.settings', message: 'REST global-styles returns the core, block, and theme layer; user customizations are not included. Use WP-CLI collection for merged effective settings.', coverage: 'partial' });
-    if ('contentModel' in raw) warnings.push({ code: 'content_model.rest_meta_unavailable', severity: 'info', surface: 'contentModel', message: 'Registered post meta is not enumerable over the core REST API; only core post-data fields are reported.', coverage: 'partial' });
+    if ('contentModel' in raw) warnings.push({ code: 'content_model.rest_meta_unavailable', severity: 'info', surface: 'contentModel', message: 'The types endpoint does not establish source-qualified binding fields. Use WP-CLI for registered field evidence.', coverage: 'partial' });
     warnings.push(
       { code: 'wordpress.rest_unavailable', severity: 'info', surface: 'wordpress', message: 'WordPress version/features are not exposed over the core REST API.', coverage: 'unavailable' },
       { code: 'bindings.rest_unavailable', severity: 'info', surface: 'bindings', message: 'Block binding sources are not exposed over the core REST API.', coverage: 'unavailable' },

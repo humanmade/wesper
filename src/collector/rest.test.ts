@@ -115,8 +115,8 @@ describe('REST collector', () => {
       hierarchical: false,
       supports: { title: true, editor: true },
     });
-    expect(context.contentModel?.postTypes[0]?.fields.map((field) => field.name)).toEqual(['date', 'link', 'modified']);
-    expect(context.contentModel?.postTypes[0]?.fields.every((field) => !field.bindable)).toBe(true);
+    expect(context.contentModel?.postTypes[0]?.fields).toEqual([]);
+    expect(context.warnings).toContainEqual(expect.objectContaining({ surface: 'contentModel', coverage: 'partial' }));
     expect(context.patterns?.items.map((item) => item.name)).toEqual(['core/hero']);
     // Several REST surfaces are intentionally unavailable over core endpoints.
     // Their informational warnings still make the evidence partial.

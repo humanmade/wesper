@@ -103,12 +103,27 @@ export function lookupField(context: SiteContext, reference: FieldReference): Lo
   }
   const evidence = surfaceEvidence(context, 'contentModel');
   const fields = context.contentModel?.postTypes.find((postType) => postType.name === reference.postType)?.fields ?? [];
-  const value = fields.find((field) =>
+  const matches = fields.filter((field) =>
     (reference.key === undefined || field.key === reference.key) &&
     (reference.name === undefined || field.name === reference.name) &&
     (reference.source === undefined || field.source === reference.source),
   );
-  return lookupResult(context, evidence, value);
+  // Field identities are unique within a source, not across sources.
+  const ambiguous = matches.length > 1;
+  const unmodelled = !matches.length && reference.source !== undefined &&
+    !['core/post-meta', 'core/post-data'].includes(reference.source) &&
+    context.bindings?.sources.some((source) => source.name === reference.source);
+  if (ambiguous || unmodelled) {
+    const warning: ContextWarning = {
+      code: ambiguous ? 'field.ambiguous' : 'field.unmodelled_source',
+      message: ambiguous ? 'Multiple sources match this field. Specify a binding source.'
+        : 'The registered source has no established post-field catalogue for this selector.',
+      surface: 'contentModel', severity: 'info', coverage: 'partial',
+    };
+    return { status: 'unknown', coverage: evidence.coverage === 'unavailable' ? 'unavailable' : 'partial',
+      sourceManifestHash: context.provenance.sourceHash, warnings: [...evidence.warnings, warning] };
+  }
+  return lookupResult(context, evidence, matches[0]);
 }
 
 /**

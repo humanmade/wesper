@@ -102,6 +102,21 @@ describe('consumer helpers', () => {
     expect(focused.blocks[0]).not.toHaveProperty('owner');
   });
 
+  it('requires a source for ambiguous fields and keeps unmodelled source fields unknown', () => {
+    const raw = rawFixture();
+    raw.bindings.sources.push({ name: 'core/term-data', usesContext: ['termId', 'taxonomy'] });
+    for (const selector of [{ name: 'date' }, { key: 'date' }]) {
+      raw.contentModel.postTypes[0].fields.reverse();
+      const context = parse(raw);
+      expect(lookupField(context, { postType: 'product', ...selector })).toMatchObject({
+        status: 'unknown', warnings: [{ code: 'field.ambiguous' }],
+      });
+      expect(lookupField(context, { postType: 'product', source: 'core/term-data', key: 'name' })).toMatchObject({
+        status: 'unknown', warnings: [{ code: 'field.unmodelled_source' }],
+      });
+    }
+  });
+
   it('keeps source qualification exact for equal field names', () => {
     const context = validContext();
     expect(lookupField(context, { postType: 'product', key: 'date', source: 'core/post-data' })).toMatchObject({
