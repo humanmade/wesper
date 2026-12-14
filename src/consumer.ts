@@ -179,13 +179,21 @@ export function focusContext(context: SiteContext, options: FocusOptions = {}): 
     coverage: {
       postTypes: surfaceEvidence(context, 'contentModel').coverage,
       blocks: surfaceEvidence(context, 'blocks').coverage,
-      nativeTokens: nativeTokenCoverage(context).coverage,
+      nativeTokens: focusedTokenCoverage(context, selection.tokenKinds),
     },
     warnings,
     postTypes,
     blocks,
     tokens,
   };
+}
+
+function focusedTokenCoverage(context: SiteContext, kinds: ThemeTokenKind[]): RegistryCoverage['coverage'] {
+  if (!kinds.length) return nativeTokenCoverage(context).coverage;
+  const statuses = kinds.map((kind) => nativeTokenCoverage(context, kind).coverage);
+  if (statuses.every((status) => status === 'complete')) return 'complete';
+  if (statuses.every((status) => status === 'unavailable')) return 'unavailable';
+  return 'partial';
 }
 
 function lookupResult<T>(context: SiteContext, evidence: RegistryCoverage, value: T | undefined): LookupResult<T> {

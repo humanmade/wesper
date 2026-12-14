@@ -28,6 +28,15 @@ describe('consumer helpers', () => {
     expect(JSON.stringify(context)).toBe(before);
   });
 
+  it('limits focused coverage to selected families and recognises older registries', () => {
+    const raw = rawFixture();
+    raw.warnings = [warning('fonts.partial', 'theme.tokens.presets.font-size', 'partial')];
+    const context = parse(raw);
+    expect(focusContext(context, { tokenKinds: ['color'] }).coverage.nativeTokens).toBe('complete');
+    expect(focusContext(context, { tokenKinds: ['gradient'] }).coverage.nativeTokens).toBe('unavailable');
+    expect(focusContext(context, { tokenKinds: ['color', 'gradient'] }).coverage.nativeTokens).toBe('partial');
+  });
+
   it('reports duplicate token identities as unknown in either input order', () => {
     const raw = rawFixture();
     raw.theme.tokens.presets.push({ ...raw.theme.tokens.presets[0], value: '#0000ff' });

@@ -157,12 +157,12 @@ export async function collectRest(options: CollectOptions): Promise<SiteContext>
       { code: 'media.rest_unavailable', severity: 'info', surface: 'media', message: 'Registered image sizes are not exposed over core REST API.', coverage: 'unavailable' },
       { code: 'site.isMultisite.rest_unavailable', severity: 'info', surface: 'site.isMultisite', message: 'Multisite status is not exposed over the core REST API; the V1 false default is retained.', coverage: 'unavailable' },
     );
-    if (!outcomes.some((result) => result.status === 'fulfilled')) {
+    if (!outcomes.some((result, index) => result.status === 'fulfilled' && slices[index]?.surface !== 'contentModel.taxonomies')) {
       const failure = outcomes.find((result) => result.status === 'rejected');
       const reason = failure?.status === 'rejected' && failure.reason instanceof CollectionTransportError
         ? failure.reason.reason ?? 'transport_failed'
         : 'transport_failed';
-      throw new CollectionTransportError('REST collector could not communicate with any REST endpoint.', reason);
+      throw new CollectionTransportError('REST collector could not communicate with any endpoint providing a usable registry or site record.', reason);
     }
     raw.provenance = { collectionMetrics: { latencyMs: Math.round(performance.now() - startedAt), responseBytes, requests: requestAttempts } };
     return normalizeCollectorOutput(raw, { collector: 'rest', collectorVersion: COLLECTOR_VERSION });

@@ -157,6 +157,13 @@ describe('REST collector', () => {
     });
   });
 
+  it('rejects an unusable taxonomy-only response when the types endpoint failed', async () => {
+    stubFetch((url) => url.includes('/taxonomies') ? defaultRoutes(url) : undefined);
+    await expect(collect({ collector: 'rest', wpUrl: 'https://example.test' })).rejects.toMatchObject({
+      code: 'WESPER_TRANSPORT',
+    });
+  });
+
   it('raises a transport error when no REST endpoint can be reached', async () => {
     stubFetch(() => undefined);
 
