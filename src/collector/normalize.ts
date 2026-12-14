@@ -50,7 +50,7 @@ export function normalizeCollectorOutput(
       collector: opts.collector,
       collectorVersion: opts.collectorVersion,
       sourceHash: 'sha256:0000000000000000000000000000000000000000000000000000000000000000',
-    partial: false,
+      partial: false,
       ...collectorMetrics(redactedRaw.provenance),
     },
     warnings,
@@ -149,23 +149,12 @@ export function normalizeCollectorOutput(
   // manifest partial and are considered by strict collection.
   materializeOmittedEvidence(warnings, collected);
   collected.warnings = sortWarnings(warnings);
-  const normalizedEvidence = siteContextSchema.parse(withoutUndefined(collected));
-  (collected.provenance as Record<string, unknown>).partial = coverageFor(normalizedEvidence).some(
-    (coverage) => coverage.status !== 'complete',
-  );
-
-  // Defaults are part of the returned document, so materialize and validate them
-  // before hashing. The final redaction pass is intentional defense in depth for
-  // values synthesized during normalization.
-  const normalized = siteContextSchema.parse(withoutUndefined(collected));
-  const redacted = siteContextSchema.parse(redactSecrets(normalized));
-  return {
-    ...redacted,
-    provenance: {
-      ...redacted.provenance,
-      sourceHash: sourceHash(redacted),
-    },
-  };
+  // Redact synthesized values and materialize defaults once. Coverage only
+  // changes the typed boolean, so it does not require another full parse.
+  const context = siteContextSchema.parse(redactSecrets(withoutUndefined(collected)));
+  context.provenance.partial = coverageFor(context).some((entry) => entry.status !== 'complete');
+  context.provenance.sourceHash = sourceHash(context);
+  return context;
 }
 
 function collectorMetrics(value: unknown): Record<string, unknown> {
