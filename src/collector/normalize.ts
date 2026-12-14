@@ -66,6 +66,7 @@ export function normalizeCollectorOutput(
     const settingsAvailable = settings !== undefined && !Array.isArray(settings) && settings !== null && typeof settings === 'object';
     const { fontSizeValues: _fontSizeValues, ...themeEvidence } = themeRaw;
     const parsed = settingsAvailable ? parseThemeJsonSettings(settings, themeRaw.fontSizeValues, warnings) : undefined;
+    const { additionalPresets, duotones, ...tokens } = parsed ?? {};
     const layerOnly = opts.collector === 'rest' && parsed;
     if (layerOnly) warnings.push({
       code: 'theme.effective_tokens_unknown', surface: 'theme.tokens', severity: 'info', coverage: 'partial',
@@ -79,7 +80,8 @@ export function normalizeCollectorOutput(
       ...(settingsAvailable ? { themeJsonHash: sourceHash({ settings }) } : {}),
       // Older readers fall back to raw settings if presets is omitted. An
       // explicit empty match list and partial coverage prevent unsafe repairs.
-      ...(layerOnly ? { layerPresets: layerOnly.presets, tokens: { presets: [] } } : parsed ? { tokens: parsed } : {}),
+      ...(layerOnly ? { layerPresets: layerOnly.presets, tokens: { presets: [] } } : parsed ? { tokens } : {}),
+      ...(parsed ? { additionalPresets, duotones } : {}),
       ...(settingsAvailable ? { settings } : {}),
     };
   }

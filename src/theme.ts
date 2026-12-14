@@ -1,10 +1,25 @@
 import type { ContextWarning } from './types.js';
 
-export type ThemeTokenKind = 'color' | 'font-family' | 'font-size' | 'spacing';
+export const additionalKinds = ['gradient', 'shadow', 'text-shadow', 'aspect-ratio', 'border-radius', 'dimension'] as const;
+export type ThemeTokenKind = 'color' | 'font-family' | 'font-size' | 'spacing' | typeof additionalKinds[number];
+export interface DuotonePreset {
+  slug: string;
+  label?: string;
+  colors: string[];
+  origin: ThemeTokenOrigin;
+}
 export type ThemeTokenOrigin = 'core' | 'theme' | 'user' | 'unknown';
 export type ThemeTokenValueSource = 'resolved' | 'declared';
 export interface ThemeToken { id: string; kind: ThemeTokenKind; slug: string; label?: string; value: string; valueSource: ThemeTokenValueSource; origin: ThemeTokenOrigin; references: { cssCustomProperty: string; cssValue: string; blockStyle: string }; }
-export interface NormalizedThemeTokens { presets: ThemeToken[]; colors: ThemeToken[]; fontFamilies: ThemeToken[]; fontSizes: ThemeToken[]; spacing: ThemeToken[]; }
+export interface NormalizedThemeTokens {
+  presets: ThemeToken[];
+  colors: ThemeToken[];
+  fontFamilies: ThemeToken[];
+  fontSizes: ThemeToken[];
+  spacing: ThemeToken[];
+  additionalPresets: ThemeToken[];
+  duotones: DuotonePreset[];
+}
 
 type Preset = Record<string, unknown>;
 type Origin = { origin: ThemeTokenOrigin; precedence: number };
@@ -34,7 +49,22 @@ export function parseThemeJsonSettings(
   const fontSizes = read('font-size', 'typography', 'fontSizes', 'size');
   const spacing = read('spacing', 'spacing', 'spacingSizes', 'size');
   const presets = [...colors, ...fontFamilies, ...fontSizes, ...spacing].sort(byToken);
-  return { presets, colors, fontFamilies, fontSizes, spacing };
+  // V1 readers use a closed four-kind registry. Keep new families adjacent
+  // to it in the manifest so those readers retain their original contract.
+  const additionalPresets = [
+    ...read('gradient', 'color', 'gradients', 'gradient'),
+    ...read('shadow', 'shadow', 'presets', 'shadow'),
+    ...read('text-shadow', 'typography', 'textShadowPresets', 'textShadow'),
+    ...read('aspect-ratio', 'dimensions', 'aspectRatios', 'ratio'),
+    ...read('border-radius', 'border', 'radiusSizes', 'size'),
+    ...read('dimension', 'dimensions', 'dimensionSizes', 'size'),
+  ].sort(byToken);
+  // WordPress generates duotone filters separately from scalar CSS variables.
+  const duotones = effectivePresets(settings, 'color', 'duotone', 'duotone', warnings, (entry, slug, origin) => {
+    if (!Array.isArray(entry.colors) || entry.colors.length < 2 || !entry.colors.every(text)) return;
+    return { slug, origin, colors: [...entry.colors], ...(text(entry.name) ? { label: entry.name } : {}) };
+  });
+  return { presets, colors, fontFamilies, fontSizes, spacing, additionalPresets, duotones };
 }
 
 export function themeWarnings(settings: unknown): ContextWarning[] {

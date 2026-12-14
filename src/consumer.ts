@@ -1,4 +1,4 @@
-import type { ThemeToken, ThemeTokenKind } from './theme.js';
+import { additionalKinds, type ThemeToken, type ThemeTokenKind } from './theme.js';
 import type { BindingField, BlockType, ContextWarning, SiteContext } from './types.js';
 import { coverageFor, declaredWarningsFor, type CoverageStatus } from './warnings.js';
 
@@ -81,7 +81,7 @@ export interface FocusedContext {
 
 /** Look up an emitted native WordPress preset without reimplementing its reference syntax. */
 export function lookupNativeToken(context: SiteContext, reference: NativeTokenReference): LookupResult<ThemeToken> {
-  const evidence = nativeTokenCoverage(context);
+  const evidence = nativeTokenCoverage(context, reference.kind);
   const matches = nativeTokens(context).filter((token) => token.kind === reference.kind && token.slug === reference.slug);
   if (matches.length > 1) {
     return { status: 'unknown', coverage: 'partial', sourceManifestHash: context.provenance.sourceHash,
@@ -188,11 +188,14 @@ function surfaceEvidence(context: SiteContext, surface: 'blocks' | 'contentModel
  * the legacy color/spacing/typography arrays are readable data, not evidence
  * that native references were collected.
  */
-export function nativeTokenCoverage(context: SiteContext): RegistryCoverage {
-  const warnings = tokenWarnings(context);
+export function nativeTokenCoverage(context: SiteContext, kind?: ThemeTokenKind): RegistryCoverage {
+  const warnings = tokenWarnings(context).filter((warning) => !kind ||
+    scopedWarningMatches(warning.surface, 'theme.tokens.presets', [kind]));
   const directUnavailable = warnings.some((warning) => warning.surface === 'theme.tokens' && warning.coverage === 'unavailable');
   const incomplete = warnings.some((warning) => warning.coverage === undefined || warning.coverage === 'partial' || warning.coverage === 'unavailable');
-  const observed = Array.isArray(context.theme?.tokens?.presets);
+  const observed = kind && additionalKinds.some((extra) => extra === kind)
+    ? Array.isArray(context.theme?.additionalPresets)
+    : Array.isArray(context.theme?.tokens?.presets);
   return {
     surface: 'theme.tokens',
     coverage: directUnavailable ? 'unavailable' : incomplete ? 'partial' : observed ? 'complete' : 'unavailable',
@@ -206,7 +209,10 @@ function isNativeTokenWarning(warning: ContextWarning): boolean {
 }
 
 function nativeTokens(context: SiteContext): ThemeToken[] {
-  return (context.theme?.layerPresets ?? context.theme?.tokens?.presets ?? []).filter(isThemeToken);
+  return [
+    ...(context.theme?.layerPresets ?? context.theme?.tokens?.presets ?? []),
+    ...(context.theme?.additionalPresets ?? []),
+  ].filter(isThemeToken);
 }
 
 function isThemeToken(value: unknown): value is ThemeToken {

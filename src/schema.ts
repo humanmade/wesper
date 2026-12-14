@@ -1,4 +1,5 @@
 import * as z from 'zod/v4';
+import { additionalKinds } from './theme.js';
 import { CONTEXT_VERSION, SCHEMA_URL } from './types.js';
 
 const jsonValueSchema: z.ZodType<unknown> = z.lazy(() =>
@@ -263,6 +264,13 @@ export const siteContextSchema = z
           .optional(),
         // A theme declaration can be overridden by user Global Styles.
         layerPresets: z.array(nativeTokenSchema).optional(),
+        additionalPresets: z.array(nativeTokenSchema.extend({ kind: z.enum(additionalKinds) })).optional(),
+        duotones: z.array(z.object({
+          slug: identifierSchema,
+          label: nonBlankStringSchema.optional(),
+          colors: z.array(nonBlankStringSchema).min(2),
+          origin: nativeTokenSchema.shape.origin,
+        })).optional(),
         settings: jsonValueSchema.optional(),
       })
       .passthrough()

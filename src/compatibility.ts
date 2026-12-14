@@ -6,7 +6,7 @@ import {
   type FieldReference,
   type NativeTokenReference,
 } from './consumer.js';
-import type { ThemeToken } from './theme.js';
+import { additionalKinds, type ThemeToken } from './theme.js';
 import type { BindingField, BindingSource, ContextWarning, SiteContext } from './types.js';
 import { declaredWarningsFor, type CoverageStatus } from './warnings.js';
 
@@ -59,16 +59,14 @@ export interface CompatibilityResult {
  */
 export function checkTokenReference(context: SiteContext, reference: NativeTokenReference): CompatibilityResult {
   const lookup = lookupNativeToken(context, reference);
-  const coverage = nativeTokenCoverage(context);
-  const registry = context.theme?.layerPresets ? 'theme.layerPresets' : 'theme.tokens.presets';
+  const coverage = nativeTokenCoverage(context, reference.kind);
+  const extra = additionalKinds.some((kind) => kind === reference.kind);
+  const registry = extra ? 'theme.additionalPresets' : context.theme?.layerPresets ? 'theme.layerPresets' : 'theme.tokens.presets';
   const identity = `${reference.kind}:${reference.slug}`;
-  const matches = (context.theme?.layerPresets ?? context.theme?.tokens?.presets ?? []).filter(
-    (token) => token.kind === reference.kind && token.slug === reference.slug,
-  );
   const requestedEvidence = tokenRequestedEvidence(reference, registry);
   let reason: CompatibilityReason;
 
-  if (matches.length > 1) {
+  if (lookup.status === 'unknown' && lookup.warnings.some((warning) => warning.code === 'token.ambiguous')) {
     reason = makeReason('token.ambiguous', `More than one native token reports "${identity}".`, coverage, [registry, requestedEvidence]);
     return result(context, 'unknown', [reason]);
   }
