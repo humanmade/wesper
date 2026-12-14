@@ -80,7 +80,7 @@ export async function collectRest(options: CollectOptions): Promise<SiteContext>
         ...(hasOwn(block, 'provides_context') ? { providesContext: emptyArrayMap(block.provides_context) } : {}),
         ...(hasOwn(block, 'styles') ? { styles: Array.isArray(block.styles) ? block.styles.map((style) => {
           const value = record(style) ?? {};
-          return { name: value.name, ...(hasOwn(value, 'label') ? { label: value.label } : {}), ...(hasOwn(value, 'is_default') ? { isDefault: value.is_default } : {}) };
+          return { name: value.name, ...(hasOwn(value, 'label') ? { label: value.label } : {}), ...(hasOwn(value, 'isDefault') || hasOwn(value, 'is_default') ? { isDefault: value.isDefault ?? value.is_default } : {}) };
         }) : block.styles } : {}),
         ...(assetEvidence(block)),
         ...(hasOwn(block, 'is_dynamic') ? { render: { isDynamic: block.is_dynamic } } : {}),

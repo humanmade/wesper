@@ -325,6 +325,25 @@ describe('REST collector', () => {
     expect(context.warnings).toContainEqual(expect.objectContaining({ code: 'blocks.rest_unavailable', reason: 'malformed_response' }));
   });
 
+  it('combines both style formats without fabricating defaults or choosing between conflicts', async () => {
+    const styles = [
+      { name: 'fill', label: 'Fill', isDefault: true }, { name: 'outline' },
+      { name: 'extra', is_default: false }, { name: 'fill', label: 'Fill' },
+      { name: 'other', is_default: false }, { name: 'other', isDefault: true },
+    ];
+    stubFetch((url) => url.includes('/block-types')
+      ? { body: [{ name: 'core/button', attributes: {}, supports: {}, styles }] } : defaultRoutes(url));
+    const read = () => collect({ collector: 'rest', wpUrl: 'https://example.test' });
+    const context = await read();
+    expect(context.blocks?.types[0]?.styles).toEqual([
+      { name: 'extra', isDefault: false }, { name: 'fill', label: 'Fill', isDefault: true },
+      { name: 'other' }, { name: 'outline' },
+    ]);
+    expect(context.warnings).toContainEqual(expect.objectContaining({ code: 'blocks.style_conflict' }));
+    styles.reverse();
+    expect((await read()).provenance.sourceHash).toBe(context.provenance.sourceHash);
+  });
+
   it('discards blocks when present optional style evidence is malformed', async () => {
     stubFetch((url) => url.includes('/wp/v2/block-types')
       ? { body: [{ name: 'core/paragraph', attributes: {}, supports: {}, styles: 42 }] }

@@ -85,7 +85,7 @@ export function normalizeCollectorOutput(
   warnIfMalformed(warnings, redactedRaw, 'blocks', Boolean(blocks));
   if (blocks) {
     collected.blocks = {
-      types: sortBlocks(array(blocks.types)),
+      types: sortBlocks(array(blocks.types), warnings),
     };
   }
   const bindingsRaw = bindingSection(redactedRaw);
@@ -393,7 +393,32 @@ function sortBindingSources(items: Array<Record<string, unknown>>): Array<Record
   }));
 }
 
-function sortBlocks(items: Array<Record<string, unknown>>): Array<Record<string, unknown>> {
+// Metadata and registered styles can describe the same name. Combine
+// complementary evidence and leave conflicting properties unknown.
+function mergeStyles(block: Record<string, unknown>, warnings: ContextWarning[]) {
+  const groups = new Map<unknown, Record<string, unknown>[]>();
+  for (const style of sortByName(array(block.styles))) {
+    const group = groups.get(style.name) ?? [];
+    group.push(style);
+    groups.set(style.name, group);
+  }
+  return Array.from(groups, ([name, entries]) => {
+    if (entries.length === 1) return entries[0]!;
+    const merged: Record<string, unknown> = { name };
+    for (const key of ['label', 'isDefault']) {
+      const values = new Set(entries.map((entry) => entry[key]).filter((value) => value != null));
+      if (values.size === 1) merged[key] = values.values().next().value;
+      if (values.size > 1) warnings.push({
+        code: 'blocks.style_conflict', surface: `blocks.types.${block.name}.styles.${name}.${key}`,
+        message: 'Conflicting block style declarations left this property unknown.',
+        severity: 'warning', coverage: 'partial',
+      });
+    }
+    return merged;
+  });
+}
+
+function sortBlocks(items: Array<Record<string, unknown>>, warnings: ContextWarning[]): Array<Record<string, unknown>> {
   return sortByName(items).map((block) => {
     const assets = recordOrUndefined(block.assets);
     return {
@@ -405,7 +430,7 @@ function sortBlocks(items: Array<Record<string, unknown>>): Array<Record<string,
       ...(Array.isArray(block.ancestor) ? { ancestor: sortStrings(block.ancestor) } : {}),
       ...(Array.isArray(block.allowedBlocks) ? { allowedBlocks: sortStrings(block.allowedBlocks) } : {}),
       ...(Array.isArray(block.usesContext) ? { usesContext: sortStrings(block.usesContext) } : {}),
-      ...(Array.isArray(block.styles) ? { styles: sortByName(array(block.styles)) } : {}),
+      ...(Array.isArray(block.styles) ? { styles: mergeStyles(block, warnings) } : {}),
       ...(assets ? {
         assets: Object.fromEntries(
           Object.entries(assets).map(([key, handles]) => [key, sortStrings(handles)]),
