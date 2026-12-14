@@ -28,6 +28,19 @@ describe('consumer helpers', () => {
     expect(JSON.stringify(context)).toBe(before);
   });
 
+  it('excludes synthetic post-data candidates from older REST views without changing the document', () => {
+    const raw = rawFixture();
+    raw.provenance.collector = 'rest';
+    raw.warnings = [warning('content_model.rest_meta_unavailable', 'contentModel', 'partial')];
+    const product = raw.contentModel.postTypes.find((type: { name: string }) => type.name === 'product');
+    product.fields = [{ name: 'date', key: 'date', source: 'core/post-data', args: { field: 'date' }, type: 'string', bindable: false }];
+    const context = parse(raw);
+    const before = JSON.stringify(context);
+    expect(lookupField(context, { postType: 'product', key: 'date' }).status).toBe('unknown');
+    expect(focusContext(context, { postTypes: ['product'] }).postTypes[0]?.fields).toEqual([]);
+    expect(JSON.stringify(context)).toBe(before);
+  });
+
   it('limits focused coverage to selected families and recognises older registries', () => {
     const raw = rawFixture();
     raw.warnings = [warning('fonts.partial', 'theme.tokens.presets.font-size', 'partial')];

@@ -116,6 +116,14 @@ export function blockRegistryCoverage(context: SiteContext, name?: string): Regi
   return { surface: 'blocks', coverage, warnings };
 }
 
+// Older REST collectors synthesised non-bindable core/post-data rows.
+// Keep the hashed document intact while excluding guesses from derived views.
+function observedFields(context: SiteContext, fields: BindingField[]): BindingField[] {
+  return context.provenance.collector === 'rest'
+    ? fields.filter((field) => field.source !== 'core/post-data' || field.bindable !== false)
+    : fields;
+}
+
 /** Look up a reported field, retaining its collector-provided binding arguments verbatim. */
 export function lookupField(context: SiteContext, reference: FieldReference): LookupResult<BindingField> {
   if (reference.key === undefined && reference.name === undefined) {
@@ -123,7 +131,7 @@ export function lookupField(context: SiteContext, reference: FieldReference): Lo
   }
   const evidence = surfaceEvidence(context, 'contentModel');
   const fields = context.contentModel?.postTypes.find((postType) => postType.name === reference.postType)?.fields ?? [];
-  const matches = fields.filter((field) =>
+  const matches = observedFields(context, fields).filter((field) =>
     (reference.key === undefined || field.key === reference.key) &&
     (reference.name === undefined || field.name === reference.name) &&
     (reference.source === undefined || field.source === reference.source),
@@ -158,7 +166,7 @@ export function focusContext(context: SiteContext, options: FocusOptions = {}): 
   };
   const postTypes = (context.contentModel?.postTypes ?? [])
     .filter((postType) => selection.postTypes.includes(postType.name))
-    .map((postType) => ({ ...postType, fields: [...postType.fields].sort(compareFields) }))
+    .map((postType) => ({ ...postType, fields: [...observedFields(context, postType.fields)].sort(compareFields) }))
     .sort((left, right) => compare(left.name, right.name));
   const blocks = (context.blocks?.types ?? [])
     .filter((block) => selection.blocks.includes(block.name))

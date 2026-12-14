@@ -2,7 +2,6 @@ import {
   lookupBlock,
   lookupField,
   lookupNativeToken,
-  nativeTokenCoverage,
   type FieldReference,
   type NativeTokenReference,
 } from './consumer.js';
@@ -59,7 +58,7 @@ export interface CompatibilityResult {
  */
 export function checkTokenReference(context: SiteContext, reference: NativeTokenReference): CompatibilityResult {
   const lookup = lookupNativeToken(context, reference);
-  const coverage = nativeTokenCoverage(context, reference.kind);
+  const coverage = { coverage: lookup.coverage, warnings: lookup.warnings };
   const extra = additionalKinds.some((kind) => kind === reference.kind);
   const registry = extra ? 'theme.additionalPresets' : context.theme?.layerPresets ? 'theme.layerPresets' : 'theme.tokens.presets';
   const identity = `${reference.kind}:${reference.slug}`;
