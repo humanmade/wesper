@@ -127,6 +127,18 @@ describe('REST collector', () => {
     expect(JSON.stringify(context.warnings)).not.toContain('get-site-context');
   });
 
+  it('preserves observed REST routes independently of registration names', async () => {
+    stubFetch((url) => {
+      if (url.includes('/taxonomies')) return { body: { topic: { slug: 'topic', types: ['book'], rest_base: 'topics', rest_namespace: 'library/v1' } } };
+      if (url.includes('/types')) return { body: { book: { rest_base: 'books', rest_namespace: 'library/v1' }, note: { rest_base: 'bad route' } } };
+      return defaultRoutes(url);
+    });
+    const { contentModel } = await collect({ collector: 'rest', wpUrl: 'https://example.test' });
+    expect(contentModel?.postTypes[0]).toMatchObject({ name: 'book', restBase: 'books', restNamespace: 'library/v1' });
+    expect(contentModel?.postTypes[1]).not.toHaveProperty('restBase');
+    expect(contentModel?.taxonomies?.[0]).toMatchObject({ name: 'topic', restBase: 'topics', restNamespace: 'library/v1' });
+  });
+
   it('retains REST-visible taxonomy associations without inferring public status or ownership', async () => {
     stubFetch(defaultRoutes);
     const context = await collect({ collector: 'rest', wpUrl: 'https://example.test' });

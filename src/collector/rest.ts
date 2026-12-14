@@ -101,7 +101,7 @@ export async function collectRest(options: CollectOptions): Promise<SiteContext>
         return {
           name,
           ...(hasOwn(type, 'name') ? { label: type.name } : {}),
-          showInRest: true,
+          showInRest: true, ...restRoute(type),
           ...(hasOwn(type, 'hierarchical') ? { hierarchical: type.hierarchical } : {}),
           ...(hasOwn(type, 'supports') ? { supports: emptyArrayMap(type.supports) } : {}),
           ...(hasOwn(type, 'taxonomies') ? { taxonomies: type.taxonomies } : {}),
@@ -119,7 +119,7 @@ export async function collectRest(options: CollectOptions): Promise<SiteContext>
         const taxonomy = record(item);
         if (!taxonomy || taxonomy.slug !== name) throw malformed();
         return {
-          name, showInRest: true, objectTypes: taxonomy.types,
+          name, showInRest: true, objectTypes: taxonomy.types, ...restRoute(taxonomy),
           ...(hasOwn(taxonomy, 'name') ? { label: taxonomy.name } : {}),
           ...(hasOwn(taxonomy, 'hierarchical') ? { hierarchical: taxonomy.hierarchical } : {}),
         };
@@ -167,6 +167,14 @@ export async function collectRest(options: CollectOptions): Promise<SiteContext>
     raw.provenance = { collectionMetrics: { latencyMs: Math.round(performance.now() - startedAt), responseBytes, requests: requestAttempts } };
     return normalizeCollectorOutput(raw, { collector: 'rest', collectorVersion: COLLECTOR_VERSION });
   } finally { control.dispose(); }
+}
+
+// Route bases can differ from registration names, including for core types.
+function restRoute(item: Record<string, unknown>) {
+  return {
+    ...(typeof item.rest_base === 'string' && /^\S+$/.test(item.rest_base) ? { restBase: item.rest_base } : {}),
+    ...(typeof item.rest_namespace === 'string' && /^\S+$/.test(item.rest_namespace) ? { restNamespace: item.rest_namespace } : {}),
+  };
 }
 
 async function boundedAll<T>(slices: Slice[], limit: number): Promise<PromiseSettledResult<T>[]> {

@@ -1036,6 +1036,20 @@
               "showInRest": {
                 "type": "boolean"
               },
+              "restBase": {
+                "allOf": [
+                  {
+                    "$ref": "#/definitions/__schema16"
+                  }
+                ]
+              },
+              "restNamespace": {
+                "allOf": [
+                  {
+                    "$ref": "#/definitions/__schema16"
+                  }
+                ]
+              },
               "hierarchical": {
                 "type": "boolean"
               },
@@ -1137,6 +1151,20 @@
               },
               "showInRest": {
                 "type": "boolean"
+              },
+              "restBase": {
+                "allOf": [
+                  {
+                    "$ref": "#/definitions/__schema16"
+                  }
+                ]
+              },
+              "restNamespace": {
+                "allOf": [
+                  {
+                    "$ref": "#/definitions/__schema16"
+                  }
+                ]
               },
               "hierarchical": {
                 "type": "boolean"

@@ -119,7 +119,7 @@ await collect({
 });
 ```
 
-The usual seven GETs cover the site index, active theme, global styles, blocks, post types, taxonomies and patterns. Permissions, missing settings and route retries can change that count. REST reports visible taxonomy definitions and their post-type associations when the type registry is available. Public status and registration owners remain unknown. A failed taxonomy request leaves the post types intact.
+The usual seven GETs cover the site index, active theme, global styles, blocks, post types, taxonomies and patterns. Permissions, missing settings and route retries can change that count. REST reports visible taxonomy definitions and their post-type associations when the type registry is available. Type and taxonomy records include `restBase` and `restNamespace` when returned by WordPress. Public status and registration owners remain unknown. A failed taxonomy request leaves the post types intact.
 
 Core REST cannot establish binding sources or registered meta. Post types carry an empty field list with partial coverage. Use WP-CLI to discover fields. REST cannot satisfy strict collection and omits some WordPress, plugin and media evidence.
 
