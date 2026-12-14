@@ -159,6 +159,9 @@ assert.equal(permittedContractBlock.render?.isDynamic, true, 'REST reports WordP
 const coreTypes = await restJson('/wp-json/wp/v2/types?context=edit');
 const permittedBrief = permitted.contentModel?.postTypes.find((type) => type.name === 'wesper_brief');
 assert.deepEqual(permittedBrief?.supports, coreTypes.wesper_brief.supports, 'authenticated type supports match edit-context core evidence');
+assert.equal(permitted.contentModel?.postTypes.find((type) => type.name === 'post')?.restBase, 'posts');
+assert.equal(permittedBrief?.restNamespace, coreTypes.wesper_brief.rest_namespace);
+assert.equal(permitted.contentModel?.taxonomies?.find((taxonomy) => taxonomy.name === 'category')?.restBase, 'categories');
 assert.equal(permittedBrief?.public, undefined, 'REST viewability is not raw WordPress public registration');
 assert.equal(denied.contentModel?.postTypes.find((type) => type.name === 'wesper_brief')?.supports, undefined, 'anonymous view context does not invent support flags');
 const queryRoute = await collect({ collector: 'rest', wpUrl: `${url}/?rest_route=/`, wpUser: user, wpAppPassword: password });
@@ -221,7 +224,8 @@ if (first.wordpress?.version?.startsWith('7.2')) {
     'dimension:wesper-wide', 'aspect-ratio:wesper-wide', 'border-radius:wesper-round']) {
     const token = first.theme?.additionalPresets?.find((entry) => entry.id === id);
     assert.ok(token, `missing ${id}`);
-    assert.ok(presetCss.includes(token.references.cssCustomProperty + ':'), `missing CSS for ${id}`);
+    const cssValue = presetCss.split(token.references.cssCustomProperty + ':')[1]?.split(';')[0]?.trim();
+    assert.equal(cssValue, token.value, `CSS value for ${id}`);
   }
   assert.deepEqual(first.theme?.duotones?.find((entry) => entry.slug === 'wesper-ink')?.colors, ['#112233', '#ffffff']);
   assert.match(presetCss, /--wp--preset--color--wesper-shared:\s*#224466;/);
