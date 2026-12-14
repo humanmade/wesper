@@ -28,9 +28,12 @@ The collector conformance suite provisions a disposable synthetic WordPress site
 ```sh
 WORDPRESS_VERSION=6.5.5 npm run test:integration
 WORDPRESS_VERSION=7.1.0 npm run test:integration
+WESPER_PROOF_DIR=build/wordpress-context WORDPRESS_VERSION=7.2.0 npm run test:integration
+WESPER_PROOF_DIR=build/wordpress-context npm run example:consumer-proof
+WESPER_GUTENBERG=1 WORDPRESS_VERSION=7.2.0 npm run test:integration
 ```
 
-Run these sequentially when using the default port. The runner creates its own Compose project and checks that collection leaves the fixture's content, meta and registrations unchanged. CI pairs WordPress 6.5.5 with Node 22 and WordPress 7.1.0 with Node 24.
+Run these sequentially when using the default port. The runner creates its own Compose project and checks that collection leaves the fixture's content, meta and registrations unchanged. CI runs 6.5.5 on Node 22 and the 7.x cases on Node 24. On macOS use OrbStack. The optional Gutenberg run checks the SHA-256 of the 24.6.0 archive before installation. The runner removes its Compose project and volumes on exit.
 
 ## Keep verification focused
 
@@ -45,7 +48,7 @@ Choose the additional proof from the behavior that changed:
 
 | Change | Additional check |
 |---|---|
-| WP-CLI/PHP collection, REST mapping, normalization, or manifest schema | Run the disposable WordPress suite against both supported versions above. Check collected values and unavailable evidence, not just whether a manifest parses. |
+| WP-CLI/PHP collection, REST mapping, normalization, or manifest schema | Run the disposable WordPress suite against the matrix above. Check collected values and unavailable evidence, not just whether a manifest parses. |
 | Native tokens, references, focus/compatibility helpers, or packaged consumer API | Run `npm run example:consumer-proof`. Compare full and focused output and preserve intentional literals. |
 | Credential handling, hashing, output files, or collection limits | Keep a regression for the actual leak, data-loss, or failure case. Run the relevant direct proof as well as `npm run verify`. |
 | Workflow configuration | Validate YAML and event conditions locally; report hosted behavior only after a matching Actions run. |

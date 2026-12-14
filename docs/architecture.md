@@ -16,8 +16,8 @@ collect(options)                         src/index.ts
        request and validate each slice; retain useful partial results
                   ↓
 normalizeCollectorOutput                src/collector/normalize.ts
-  redact input → build and sort sections → derive coverage
-  validate/default → final redaction and validation → sourceHash
+  redact input → build and sort sections → redact derived values
+  validate/default → derive partial flag → sourceHash
                   ↓
 enforceStrict, if requested              src/index.ts
                   ↓
