@@ -1,4 +1,5 @@
 import * as z from 'zod/v4';
+import { additionalKinds } from './theme.js';
 import { CONTEXT_VERSION, SCHEMA_URL } from './types.js';
 
 const jsonValueSchema: z.ZodType<unknown> = z.lazy(() =>
@@ -188,6 +189,8 @@ const taxonomySchema = z
     label: z.string().optional(),
     public: z.boolean().optional(),
     showInRest: z.boolean().optional(),
+    restBase: identifierSchema.optional(),
+    restNamespace: identifierSchema.optional(),
     hierarchical: z.boolean().optional(),
     objectTypes: z.array(identifierSchema),
     owner: registrationOwnerSchema.optional(),
@@ -261,6 +264,15 @@ export const siteContextSchema = z
             presets: z.array(nativeTokenSchema).optional(),
           })
           .optional(),
+        // A theme declaration can be overridden by user Global Styles.
+        layerPresets: z.array(nativeTokenSchema).optional(),
+        additionalPresets: z.array(nativeTokenSchema.extend({ kind: z.enum(additionalKinds) })).optional(),
+        duotones: z.array(z.object({
+          slug: identifierSchema,
+          label: nonBlankStringSchema.optional(),
+          colors: z.array(nonBlankStringSchema).min(2),
+          origin: nativeTokenSchema.shape.origin,
+        })).optional(),
         settings: jsonValueSchema.optional(),
       })
       .passthrough()
@@ -291,6 +303,8 @@ export const siteContextSchema = z
                 label: z.string().optional(),
                 public: z.boolean().optional(),
                 showInRest: z.boolean().optional(),
+                restBase: identifierSchema.optional(),
+                restNamespace: identifierSchema.optional(),
                 hierarchical: z.boolean().optional(),
                 supports: z.record(z.string(), jsonValueSchema).optional(),
                 taxonomies: z.array(identifierSchema).default([]),
@@ -554,6 +568,9 @@ export const summarySchema = z.object({
     imageSizes: summaryCountSchema,
     warnings: z.number(),
   }),
+  blockOwners: z.object({
+    matched: z.number(), ambiguous: z.number(), unknown: z.number(), unreported: z.number(),
+  }).optional(),
   bindingReadiness: z.object({
     supportedAttributes: z.record(z.string(), z.array(z.string())),
     fieldsByPostType: z.record(z.string(), z.number()),

@@ -2,11 +2,10 @@ import {
   lookupBlock,
   lookupField,
   lookupNativeToken,
-  nativeTokenCoverage,
   type FieldReference,
   type NativeTokenReference,
 } from './consumer.js';
-import type { ThemeToken } from './theme.js';
+import { additionalKinds, type ThemeToken } from './theme.js';
 import type { BindingField, BindingSource, ContextWarning, SiteContext } from './types.js';
 import { declaredWarningsFor, type CoverageStatus } from './warnings.js';
 
@@ -59,21 +58,19 @@ export interface CompatibilityResult {
  */
 export function checkTokenReference(context: SiteContext, reference: NativeTokenReference): CompatibilityResult {
   const lookup = lookupNativeToken(context, reference);
-  const coverage = nativeTokenCoverage(context);
-  const registry = 'theme.tokens.presets';
+  const coverage = { coverage: lookup.coverage, warnings: lookup.warnings };
+  const extra = additionalKinds.some((kind) => kind === reference.kind);
+  const registry = extra ? 'theme.additionalPresets' : context.theme?.layerPresets ? 'theme.layerPresets' : 'theme.tokens.presets';
   const identity = `${reference.kind}:${reference.slug}`;
-  const matches = (context.theme?.tokens?.presets ?? []).filter(
-    (token) => token.kind === reference.kind && token.slug === reference.slug,
-  );
-  const requestedEvidence = tokenRequestedEvidence(reference);
+  const requestedEvidence = tokenRequestedEvidence(reference, registry);
   let reason: CompatibilityReason;
 
-  if (matches.length > 1) {
+  if (lookup.status === 'unknown' && lookup.warnings.some((warning) => warning.code === 'token.ambiguous')) {
     reason = makeReason('token.ambiguous', `More than one native token reports "${identity}".`, coverage, [registry, requestedEvidence]);
     return result(context, 'unknown', [reason]);
   }
   if (lookup.status === 'found') {
-    const evidence = tokenRecordEvidence(lookup.value.id, reference);
+    const evidence = tokenRecordEvidence(lookup.value.id, reference, registry);
     reason = makeReason('token.found', `Native token "${identity}" is reported.`, coverage, [registry, evidence]);
     return result(context, 'compatible', [reason], { token: lookup.value });
   }
@@ -194,12 +191,12 @@ function fieldEvidencePath(reference: BindingReference): string {
   return `contentModel.postTypes.${reference.field.postType}.fields.${reference.source}.${selector}`;
 }
 
-function tokenRequestedEvidence(reference: NativeTokenReference): string {
-  return `theme.tokens.presets.kind:${reference.kind}.slug:${reference.slug}`;
+function tokenRequestedEvidence(reference: NativeTokenReference, registry: string): string {
+  return `${registry}.kind:${reference.kind}.slug:${reference.slug}`;
 }
 
-function tokenRecordEvidence(id: string, reference: NativeTokenReference): string {
-  return `theme.tokens.presets.id:${id}.kind:${reference.kind}.slug:${reference.slug}`;
+function tokenRecordEvidence(id: string, reference: NativeTokenReference, registry: string): string {
+  return `${registry}.id:${id}.kind:${reference.kind}.slug:${reference.slug}`;
 }
 
 function makeReason(code: string, message: string, evidence: { coverage: CoverageStatus; warnings: ContextWarning[] }, paths: string[]): CompatibilityReason {

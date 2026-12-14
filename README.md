@@ -77,7 +77,7 @@ You can also pass `node_modules/wesper/examples/fixtures/consumer-manifest.json`
 
 ## Collectors
 
-Wesper supports exactly two read-only collectors: WP-CLI and the core WordPress REST API. It does not mutate WordPress.
+Wesper reads WordPress via WP-CLI or core REST GET requests. It never writes content or changes registrations. WordPress itself can record Application Password use, update caches or run plugin hooks during reads.
 
 ### WP-CLI
 
@@ -119,19 +119,34 @@ await collect({
 });
 ```
 
-REST uses core endpoints only. It lacks binding-source evidence and registered-meta evidence (it reports only core post-data fields), so it cannot currently satisfy strict collection. It also reports theme settings from the core/block/theme layer rather than user customizations, and cannot retrieve some WordPress, plugin, and media evidence through core REST.
+The usual seven GETs cover the site index, active theme, global styles, blocks, post types, taxonomies and patterns. Permissions, missing settings and route retries can change that count. REST reports visible taxonomy definitions and their post-type associations when the type registry is available. Type and taxonomy records include `restBase` and `restNamespace` when returned by WordPress. Public status and registration owners remain unknown. A failed taxonomy request leaves the post types intact.
 
-The REST collector handles subdirectory and query-route installations, with same-origin query fallback when pretty routes are unavailable. It requests post-type edit context when authorized and preserves useful slices when another slice is malformed. Taxonomy definition records and package ownership are currently WP-CLI-only; REST leaves these additions absent.
+Core REST cannot establish binding sources or registered meta. Post types carry an empty field list with partial coverage. Use WP-CLI to discover fields. REST cannot satisfy strict collection and omits some WordPress, plugin and media evidence.
 
-`timeoutMs`, `restConcurrency`, `maxResponseBytes`, and `AbortSignal` are available to library callers; corresponding REST CLI flags are available for the numeric limits.
+The REST collector handles subdirectory and query-route installations, with same-origin query fallback when pretty routes are unavailable. It requests post-type edit context when authorised and preserves useful slices when another slice is malformed.
+
+`timeoutMs`, `restConcurrency`, `maxResponseBytes` and `AbortSignal` are available to library callers. The CLI accepts the numeric limits. The REST response limit defaults to 2 MiB per request. WP-CLI buffers up to 20 MiB per output stream. Each redaction pass allows 64 levels of nesting and 100,000 object members and array slots combined. A large registry can reach the structural limit well below the byte limit.
 
 ## Native references and coverage
 
 WP-CLI collection also reports must-use plugins, post-type hierarchy and supports, and registered block relationships, context, styles, asset handles, and WordPress's dynamic-render status. These are runtime registry facts. They do not reconstruct build paths, inspect editor `save()` implementations, imply that a dynamic block saves no child content, or prove front-end behavior. Optional attribution evidence is described separately below. REST reports the overlapping core block-type fields.
 
-Native theme tokens include stable `id`, kind, slug, value, origin, and `references`: `cssCustomProperty`, `cssValue`, and `blockStyle`. For example, a colour token can produce `var:preset|color|primary` directly for a block style value. Wesper does not infer semantic roles from token names. Native-token coverage is distinct from theme-settings coverage: `theme.tokens.presets: []` proves an empty native registry, while settings-only and legacy token collections do not.
+### Theme presets and exact matching
 
-`lookupNativeToken`, `lookupBlock`, and `lookupField` perform exact token kind/slug, block name, and field key-or-name matches. They return `found`, `absent` only for complete evidence, or `unknown` for partial/unavailable evidence. A field lookup can additionally qualify its source. Field lookups preserve their reported `args` exactly; consumers should copy those binding arguments verbatim rather than inferring source-specific keys.
+**Recollect older REST snapshots before using them with automatic colour replacement.** Earlier versions placed theme declarations in the same array as merged values. A user override can change the colour behind a slug. New helpers flag older REST evidence as partial without altering the saved document. Consumers reading those old arrays directly still need fresh snapshots.
+
+Use WP-CLI for exact matching. Check `theme.settingsOrigin === 'merged'` and `nativeTokenCoverage(context, kind).coverage === 'complete'` before using values. REST sees core, blocks and the theme. Its `settingsOrigin` is `theme`. Finding a declaration establishes that the slug was seen. The effective value and any user-only slugs remain unknown.
+
+| Manifest field | Evidence |
+| --- | --- |
+| `theme.tokens.presets` | Colours, font families, font sizes and spacing. REST deliberately supplies an empty match list with partial coverage to prevent older consumers falling back to raw settings. |
+| `theme.layerPresets` | REST declarations for those four families, available for inspection in lookups and focused views. |
+| `theme.additionalPresets` | `gradient`, `shadow`, `text-shadow`, `aspect-ratio`, `border-radius` and `dimension`, subject to the same settings origin. Missing on older snapshots. |
+| `theme.duotones` | Ordered colour arrays for filters. Duotones have no scalar preset reference. |
+
+Scalar tokens carry stable `id`, kind, slug, value, origin and `references` for CSS and block styles such as `var:preset|color|primary`. Malformed presets leave valid siblings intact and flag the affected family. An invalid override suppresses the lower-priority value for its slug.
+
+`lookupNativeToken`, `lookupBlock` and `lookupField` return `found` for observed records, `absent` for a known absence and `unknown` for unresolved queries. Field queries cover post fields. Specify `source` when two sources share a key. A collision or a registered source without a modelled post-field catalogue, such as term data, returns `unknown` when no unique record can be established. Copy reported binding arguments verbatim.
 
 `focusContext` creates a deterministic narrowed view for explicitly selected post types, blocks, and token kinds. Omitted or empty selectors select nothing. Its `sourceManifestHash` identifies the parent manifest only; it is not a hash of the projection.
 
@@ -159,7 +174,7 @@ Nested MU packages enter the inventory only when PHP included a file with a plug
 
 An isolated package means no relationships were captured for it. Ownership does not describe every later filter, prove safe removal, or establish a package's complete footprint. Pattern `blockTypes` entries are associations, including template areas such as `core/template-part/header`; they are not an inventory of blocks used inside pattern content.
 
-The shared normalizer warns when supported binding attributes or `providesContext` mappings lack corresponding block attribute definitions. It preserves the reported registrations. These gaps make the affected evidence partial, but do not establish a runtime failure; a compatibility result can remain `compatible` with warnings. Consumers should inspect those warnings and perform the runtime check their task requires.
+Both collectors retain metadata and registered block styles, including explicit default flags. Missing flags stay unknown. Conflicting styles and missing attribute definitions for binding or context mappings generate warnings. Use `blockRegistryCoverage(context)` for registry membership and `lookupBlock(context, name)` for the relevant warnings. Strict collection still considers all gaps. Summaries count matched, ambiguous, unknown and unreported block owners separately.
 
 ### Binding join
 
@@ -171,7 +186,7 @@ The CLI replaces `--out` files atomically after a complete write, preserving the
 
 Every manifest records provenance, a canonical `sourceHash`, `provenance.partial`, and warnings. The hash is SHA-256 over the redacted, schema-defaulted, validated document after sorting only order-insensitive collections; it uses JCS canonical JSON. `provenance.collectedAt`, `provenance.sourceHash`, and `provenance.collectionMetrics` are excluded, while content-order arrays such as `theme.settings` are preserved. `validate()` establishes schema validity and defaults, but does not attest the supplied source-hash integrity. Compare `sourceHash(context)` to `context.provenance.sourceHash` when integrity is required.
 
-A present empty registry means it was read and empty; omitted evidence is never treated as empty. Warnings declare coverage as `complete`, `partial`, or `unavailable`; an undeclared warning is treated conservatively as partial. Strict collection requires complete blocks, bindings, and content-model evidence, including a surface explicitly read as empty.
+Only complete coverage establishes that an empty registry was read and empty. Warnings declare coverage as `complete`, `partial`, or `unavailable`; an undeclared warning is treated conservatively as partial. Strict collection requires complete blocks, bindings, and content-model evidence, including a surface explicitly read as empty.
 
 `theme.settings` retains its collected constraints separately from native tokens. Its `settingsOrigin` is `merged` for WP-CLI (`core + blocks + theme + user`) and `theme` for REST (`core + blocks + theme`); neither setting evidence nor a legacy collection proves a native-token registry.
 
@@ -206,11 +221,11 @@ node examples/consumer-helpers.mjs
 
 Run `npm run example:consumer-proof` from a checkout to build and install the candidate in a clean consumer project, then compare fixed Block Runner inputs with no site tokens, full context and focused context. A separate Node example checks native references and field bindings through the installed Wesper API.
 
-The comparison uses synthetic fixtures and the published `block-runner@1.0.0` package. It records emitted native references, retained intentional literals, validity and context size. See [the reproducible setup and its limits](https://github.com/humanmade/wesper/blob/main/docs/consumer-proof.md). The proof runner is repository tooling; Block Runner is not a Wesper runtime dependency.
+The comparison uses synthetic fixtures and the published `block-runner@1.0.1` package. It records emitted native references, retained intentional literals, validity and context size. See [the reproducible setup and its limits](https://github.com/humanmade/wesper/blob/main/docs/consumer-proof.md). The proof runner is repository tooling; Block Runner is not a Wesper runtime dependency.
 
 ## Versions and contribution
 
-This guide describes Wesper 0.5.1, with collector semantics 0.2.3 and manifest `contextVersion: 1`. Version 0.5.1 refreshes runtime and build dependencies. Version 0.5.0 updates dependencies and requires Node.js 22.12 or later. Validation now requires seconds in `provenance.collectedAt` timestamps, such as `2026-10-12T09:00:00Z`; collector-generated timestamps already include seconds. Version 0.4.1 added package attribution, taxonomy records and collection fixes. Native-reference helpers require 0.0.3 or later; block relationships, MU-plugin inventory and post-type capabilities require 0.0.4 or later.
+Wesper 0.6.0 uses collector semantics 0.3.0 and keeps `contextVersion: 1`. The additional preset families sit alongside the original registry so existing V1 readers can validate the document. New collection semantics change source hashes. Timestamps must include seconds.
 
 Wesper requires Node.js 22.12 or later, builds for Node 22, and CI checks Node 22 and 24. See [CONTRIBUTING.md](https://github.com/humanmade/wesper/blob/main/CONTRIBUTING.md) for setup and verification.
 

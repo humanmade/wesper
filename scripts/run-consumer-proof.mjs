@@ -1,7 +1,7 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import { homedir, tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { execFile as execFileCallback } from 'node:child_process';
 import { promisify } from 'node:util';
 
@@ -31,11 +31,11 @@ try {
   temp = join(tmpdir(), `wesper-consumer-proof-${randomUUID()}`);
   mkdirSync(temp, { recursive: true });
   writeFileSync(join(temp, 'package.json'), JSON.stringify({ private: true }));
-  await run('npm', ['install', '--ignore-scripts', '--no-save', '--no-audit', '--no-fund', tarball, 'block-runner@1.0.0'], temp, installEnv);
+  await run('npm', ['install', '--ignore-scripts', '--no-save', '--no-audit', '--no-fund', tarball, 'block-runner@1.0.1', 'wesper-legacy@npm:wesper@0.5.1'], temp, installEnv);
   const installedWesper = JSON.parse(readFileSync(join(temp, 'node_modules', 'wesper', 'package.json'), 'utf8'));
   const installedBlockRunner = JSON.parse(readFileSync(join(temp, 'node_modules', 'block-runner', 'package.json'), 'utf8'));
   if (installedWesper.version !== candidate.version) throw new Error(`Installed Wesper ${installedWesper.version} did not resolve candidate ${candidate.version}.`);
-  if (installedBlockRunner.version !== '1.0.0') throw new Error(`Installed Block Runner ${installedBlockRunner.version} did not resolve pinned 1.0.0.`);
+  if (installedBlockRunner.version !== '1.0.1') throw new Error(`Installed Block Runner ${installedBlockRunner.version} did not resolve pinned 1.0.1.`);
 
   const fixture = join(temp, 'consumer-manifest.json');
   copyFileSync(join(temp, 'node_modules', 'wesper', 'examples', 'fixtures', 'consumer-manifest.json'), fixture);
@@ -58,7 +58,15 @@ try {
   copyFileSync(join(root, 'examples', 'block-runner-canonicalize.mjs'), blockRunnerHelper);
   const blockRunner = JSON.parse((await run(process.execPath, [blockRunnerHelper, planPath], temp)).stdout);
   assertReports(blockRunner);
+  let wordpress;
+  if (process.env.WESPER_PROOF_DIR) {
+    const check = join(temp, 'check-wordpress-context.mjs');
+    copyFileSync(join(root, 'scripts', 'check-wordpress-context.mjs'), check);
+    wordpress = JSON.parse((await run(process.execPath, [check, resolve(process.env.WESPER_PROOF_DIR)], temp)).stdout);
+    console.log(JSON.stringify({ wordpress }));
+  }
   const evidence = {
+    wordpress,
     schemaVersion: 1,
     candidate: { version: candidate.version, commit: candidateCommit, dirty: candidateDirty, tarball: basename(tarball), sha256: sha256(tarball) },
     consumer: { wesperVersion: installedWesper.version, blockRunnerVersion: installedBlockRunner.version, fixtureHash: consumer.fixtureHash, sourceManifestHash: consumer.sourceManifestHash },

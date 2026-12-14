@@ -11,7 +11,7 @@ npm ci
 npm run example:consumer-proof
 ```
 
-The command builds this checkout, packs it, installs the tarball together with `block-runner@1.0.0` in a temporary consumer project, and invokes the installed public APIs. It does not load Wesper source files into the consumer or use a sibling Block Runner checkout. It uses synthetic data and makes no WordPress or model requests.
+The command builds this checkout, packs it, installs the tarball together with `block-runner@1.0.1` in a temporary consumer project, and invokes the installed public APIs. It does not load Wesper source files into the consumer or use a sibling Block Runner checkout. It uses synthetic data and makes no WordPress or model requests.
 
 The printed result identifies `build/consumer-proof/<run-id>/evidence.json`. Each run retains its candidate tarball, manifest, consumer result, canonicalisation receipts and baseline/full/focused output. The tarball checksum identifies the tested bytes; the source commit and dirty flag distinguish a committed build from a working-tree candidate. Generated artifacts are ignored by Git.
 
@@ -50,7 +50,19 @@ The fixture's placeholder hash is replaced with a hash of its validated document
 
 The adapter reads the collected preset registry instead of issuing WordPress discovery requests or parsing `theme.settings` again. The independent consumer uses reported references and field arguments instead of reconstructing preset strings or guessing source-specific argument keys.
 
-No discovery code is deleted from Block Runner by this example. The pinned Block Runner 1.0.0 `--context` resolver reads `theme.settings`; it is not the entry point used here. The explicit public configuration adapter demonstrates consumption of Wesper's native preset list without claiming the built-in resolver has been migrated.
+The fixture comparison uses an explicit configuration adapter. The separate WordPress run exercises Block Runner 1.0.1's built-in context resolver directly.
+
+## User overrides on WordPress 7.2
+
+Run the two [commands using WESPER_PROOF_DIR](../CONTRIBUTING.md#consumer-and-wordpress-checks) in order. The first saves synthetic WP-CLI and REST manifests. The second installs the candidate, Wesper 0.5.1 and Block Runner 1.0.1 in isolation. Both Wesper versions must validate the snapshots and reproduce their hashes. The resolver must produce valid markup for all six combinations below.
+
+| Input background | WP-CLI | REST |
+| --- | --- | --- |
+| Theme default `#112233` | Keep literal | Keep literal |
+| User override `#224466` | Use `wesper-shared` | Keep literal |
+| User addition `#336699` | Use `wesper-user-only` | Keep literal |
+
+The site test checks the generated CSS variable for the overridden value. The consumer test checks serialised markup after the site shuts down. Neither measures browser rendering.
 
 ## Interpretation and limits
 

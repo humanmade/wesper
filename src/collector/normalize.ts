@@ -11,7 +11,7 @@ import { CONTEXT_VERSION, SCHEMA_URL, CollectionTransportError, type ContextWarn
  * independent of the package and manifest compatibility versions; bump it only
  * when the collector's observed/normalized output semantics change.
  */
-export const COLLECTOR_VERSION = '0.2.3';
+export const COLLECTOR_VERSION = '0.3.0';
 
 export function normalizeCollectorOutput(
   raw: Record<string, unknown>,
@@ -50,7 +50,7 @@ export function normalizeCollectorOutput(
       collector: opts.collector,
       collectorVersion: opts.collectorVersion,
       sourceHash: 'sha256:0000000000000000000000000000000000000000000000000000000000000000',
-    partial: false,
+      partial: false,
       ...collectorMetrics(redactedRaw.provenance),
     },
     warnings,
@@ -65,13 +65,23 @@ export function normalizeCollectorOutput(
     const settings = themeRaw.settings;
     const settingsAvailable = settings !== undefined && !Array.isArray(settings) && settings !== null && typeof settings === 'object';
     const { fontSizeValues: _fontSizeValues, ...themeEvidence } = themeRaw;
+    const parsed = settingsAvailable ? parseThemeJsonSettings(settings, themeRaw.fontSizeValues, warnings) : undefined;
+    const { additionalPresets, duotones, ...tokens } = parsed ?? {};
+    const layerOnly = opts.collector === 'rest' && parsed;
+    if (layerOnly) warnings.push({
+      code: 'theme.effective_tokens_unknown', surface: 'theme.tokens', severity: 'info', coverage: 'partial',
+      message: 'Theme declarations exclude user overrides. Effective token values require merged settings.',
+    });
     collected.theme = {
       ...themeEvidence,
       // The core REST theme endpoint uses get_merged_data('theme'); WP-CLI's
       // wp_get_global_settings() also includes the custom/user layer.
       ...(settingsAvailable ? { settingsOrigin: opts.collector === 'rest' ? 'theme' : 'merged' } : {}),
       ...(settingsAvailable ? { themeJsonHash: sourceHash({ settings }) } : {}),
-      ...(settingsAvailable ? { tokens: parseThemeJsonSettings(settings, themeRaw.fontSizeValues) } : {}),
+      // Older readers fall back to raw settings if presets is omitted. An
+      // explicit empty match list and partial coverage prevent unsafe repairs.
+      ...(layerOnly ? { layerPresets: layerOnly.presets, tokens: { presets: [] } } : parsed ? { tokens } : {}),
+      ...(parsed ? { additionalPresets, duotones } : {}),
       ...(settingsAvailable ? { settings } : {}),
     };
   }
@@ -85,7 +95,7 @@ export function normalizeCollectorOutput(
   warnIfMalformed(warnings, redactedRaw, 'blocks', Boolean(blocks));
   if (blocks) {
     collected.blocks = {
-      types: sortBlocks(array(blocks.types)),
+      types: sortBlocks(array(blocks.types), warnings),
     };
   }
   const bindingsRaw = bindingSection(redactedRaw);
@@ -139,23 +149,12 @@ export function normalizeCollectorOutput(
   // manifest partial and are considered by strict collection.
   materializeOmittedEvidence(warnings, collected);
   collected.warnings = sortWarnings(warnings);
-  const normalizedEvidence = siteContextSchema.parse(withoutUndefined(collected));
-  (collected.provenance as Record<string, unknown>).partial = coverageFor(normalizedEvidence).some(
-    (coverage) => coverage.status !== 'complete',
-  );
-
-  // Defaults are part of the returned document, so materialize and validate them
-  // before hashing. The final redaction pass is intentional defense in depth for
-  // values synthesized during normalization.
-  const normalized = siteContextSchema.parse(withoutUndefined(collected));
-  const redacted = siteContextSchema.parse(redactSecrets(normalized));
-  return {
-    ...redacted,
-    provenance: {
-      ...redacted.provenance,
-      sourceHash: sourceHash(redacted),
-    },
-  };
+  // Redact synthesized values and materialize defaults once. Coverage only
+  // changes the typed boolean, so it does not require another full parse.
+  const context = siteContextSchema.parse(redactSecrets(withoutUndefined(collected)));
+  context.provenance.partial = coverageFor(context).some((entry) => entry.status !== 'complete');
+  context.provenance.sourceHash = sourceHash(context);
+  return context;
 }
 
 function collectorMetrics(value: unknown): Record<string, unknown> {
@@ -393,7 +392,32 @@ function sortBindingSources(items: Array<Record<string, unknown>>): Array<Record
   }));
 }
 
-function sortBlocks(items: Array<Record<string, unknown>>): Array<Record<string, unknown>> {
+// Metadata and registered styles can describe the same name. Combine
+// complementary evidence and leave conflicting properties unknown.
+function mergeStyles(block: Record<string, unknown>, warnings: ContextWarning[]) {
+  const groups = new Map<unknown, Record<string, unknown>[]>();
+  for (const style of sortByName(array(block.styles))) {
+    const group = groups.get(style.name) ?? [];
+    group.push(style);
+    groups.set(style.name, group);
+  }
+  return Array.from(groups, ([name, entries]) => {
+    if (entries.length === 1) return entries[0]!;
+    const merged: Record<string, unknown> = { name };
+    for (const key of ['label', 'isDefault']) {
+      const values = new Set(entries.map((entry) => entry[key]).filter((value) => value != null));
+      if (values.size === 1) merged[key] = values.values().next().value;
+      if (values.size > 1) warnings.push({
+        code: 'blocks.style_conflict', surface: `blocks.types.${block.name}.styles.${name}.${key}`,
+        message: 'Conflicting block style declarations left this property unknown.',
+        severity: 'warning', coverage: 'partial',
+      });
+    }
+    return merged;
+  });
+}
+
+function sortBlocks(items: Array<Record<string, unknown>>, warnings: ContextWarning[]): Array<Record<string, unknown>> {
   return sortByName(items).map((block) => {
     const assets = recordOrUndefined(block.assets);
     return {
@@ -405,7 +429,7 @@ function sortBlocks(items: Array<Record<string, unknown>>): Array<Record<string,
       ...(Array.isArray(block.ancestor) ? { ancestor: sortStrings(block.ancestor) } : {}),
       ...(Array.isArray(block.allowedBlocks) ? { allowedBlocks: sortStrings(block.allowedBlocks) } : {}),
       ...(Array.isArray(block.usesContext) ? { usesContext: sortStrings(block.usesContext) } : {}),
-      ...(Array.isArray(block.styles) ? { styles: sortByName(array(block.styles)) } : {}),
+      ...(Array.isArray(block.styles) ? { styles: mergeStyles(block, warnings) } : {}),
       ...(assets ? {
         assets: Object.fromEntries(
           Object.entries(assets).map(([key, handles]) => [key, sortStrings(handles)]),

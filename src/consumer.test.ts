@@ -15,6 +15,41 @@ import {
 const HASH = 'sha256:0000000000000000000000000000000000000000000000000000000000000000';
 
 describe('consumer helpers', () => {
+  it('qualifies legacy REST evidence without rewriting the source manifest', () => {
+    const raw = rawFixture();
+    raw.provenance.collector = 'rest';
+    raw.theme.settingsOrigin = 'theme';
+    const context = parse(raw);
+    const before = JSON.stringify(context);
+    expect(lookupNativeToken(context, { kind: 'color', slug: 'custom' }).status).toBe('unknown');
+    expect(focusContext(context, { tokenKinds: ['color'] })).toMatchObject({
+      settingsOrigin: 'theme', coverage: { nativeTokens: 'partial' }, warnings: [{ code: 'theme.effective_tokens_unknown' }],
+    });
+    expect(JSON.stringify(context)).toBe(before);
+  });
+
+  it('excludes synthetic post-data candidates from older REST views without changing the document', () => {
+    const raw = rawFixture();
+    raw.provenance.collector = 'rest';
+    raw.warnings = [warning('content_model.rest_meta_unavailable', 'contentModel', 'partial')];
+    const product = raw.contentModel.postTypes.find((type: { name: string }) => type.name === 'product');
+    product.fields = [{ name: 'date', key: 'date', source: 'core/post-data', args: { field: 'date' }, type: 'string', bindable: false }];
+    const context = parse(raw);
+    const before = JSON.stringify(context);
+    expect(lookupField(context, { postType: 'product', key: 'date' }).status).toBe('unknown');
+    expect(focusContext(context, { postTypes: ['product'] }).postTypes[0]?.fields).toEqual([]);
+    expect(JSON.stringify(context)).toBe(before);
+  });
+
+  it('limits focused coverage to selected families and recognises older registries', () => {
+    const raw = rawFixture();
+    raw.warnings = [warning('fonts.partial', 'theme.tokens.presets.font-size', 'partial')];
+    const context = parse(raw);
+    expect(focusContext(context, { tokenKinds: ['color'] }).coverage.nativeTokens).toBe('complete');
+    expect(focusContext(context, { tokenKinds: ['gradient'] }).coverage.nativeTokens).toBe('unavailable');
+    expect(focusContext(context, { tokenKinds: ['color', 'gradient'] }).coverage.nativeTokens).toBe('partial');
+  });
+
   it('reports duplicate token identities as unknown in either input order', () => {
     const raw = rawFixture();
     raw.theme.tokens.presets.push({ ...raw.theme.tokens.presets[0], value: '#0000ff' });
@@ -81,6 +116,21 @@ describe('consumer helpers', () => {
     expect(lookupField(partialContext, { postType: 'product', key: 'missing' })).toMatchObject({ status: 'unknown', coverage: 'partial' });
   });
 
+  it('isolates per-block gaps from membership and counts ambiguous metadata separately', () => {
+    const raw = rawFixture();
+    raw.blocks.types[0].owner = { status: 'unknown', reason: 'ambiguous_metadata' };
+    raw.warnings = [warning('blocks.provides_context_attribute_missing', 'blocks.types.core/image.providesContext.url', 'partial')];
+    const context = parse(raw);
+    expect(lookupBlock(context, 'core/image').coverage).toBe('partial');
+    expect(lookupBlock(context, 'core/paragraph').coverage).toBe('complete');
+    expect(lookupBlock(context, 'missing/block').status).toBe('absent');
+    expect(summarize(context)).toMatchObject({
+      coverage: { blocks: 'partial', blockMembership: 'complete' },
+      blockOwners: { matched: 0, ambiguous: 1, unknown: 0, unreported: 1 },
+    });
+    expect(formatSummaryMarkdown(context)).toContain('1 ambiguous');
+  });
+
   it('preserves the legacy non-core classification without deriving block ownership', () => {
     const raw = rawFixture();
     raw.blocks.types.push({
@@ -100,6 +150,21 @@ describe('consumer helpers', () => {
       expect.objectContaining({ name: 'theme/example', source: 'plugin' }),
     ]);
     expect(focused.blocks[0]).not.toHaveProperty('owner');
+  });
+
+  it('requires a source for ambiguous fields and keeps unmodelled source fields unknown', () => {
+    const raw = rawFixture();
+    raw.bindings.sources.push({ name: 'core/term-data', usesContext: ['termId', 'taxonomy'] });
+    for (const selector of [{ name: 'date' }, { key: 'date' }]) {
+      raw.contentModel.postTypes[0].fields.reverse();
+      const context = parse(raw);
+      expect(lookupField(context, { postType: 'product', ...selector })).toMatchObject({
+        status: 'unknown', warnings: [{ code: 'field.ambiguous' }],
+      });
+      expect(lookupField(context, { postType: 'product', source: 'core/term-data', key: 'name' })).toMatchObject({
+        status: 'unknown', warnings: [{ code: 'field.unmodelled_source' }],
+      });
+    }
   });
 
   it('keeps source qualification exact for equal field names', () => {

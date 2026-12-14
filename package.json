@@ -1,6 +1,6 @@
 {
   "name": "wesper",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "description": "Read a WordPress site's capabilities, presentation system, extensions, content model, authoring environment, and media rules into one provenanced context manifest.",
   "type": "module",
   "license": "GPL-2.0-or-later",
@@ -68,10 +68,10 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.12",
     "tsup": "^9.0.0",
-    "tsx": "^4.23.15",
+    "tsx": "^4.23.16",
     "typescript": "^7.0.2",
-    "vitest": "^5.1.1"
+    "vitest": "^5.1.2"
   }
 }

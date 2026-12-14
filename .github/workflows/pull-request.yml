@@ -65,7 +65,7 @@ jobs:
           retention-days: 14
 
   integration:
-    name: WordPress integration (WP ${{ matrix.wordpress }}, Node ${{ matrix.node }})
+    name: WordPress integration (WP ${{ matrix.wordpress }}, Node ${{ matrix.node }}${{ matrix.suffix }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -77,6 +77,13 @@ jobs:
             wordpress: 6.5.5
           - node: 24
             wordpress: 7.1.0
+          - node: 24
+            wordpress: 7.2.0
+            proof: build/wordpress-context
+          - node: 24
+            wordpress: 7.2.0
+            gutenberg: '1'
+            suffix: ', Gutenberg 24.6'
 
     steps:
       - name: Checkout
@@ -95,3 +102,11 @@ jobs:
         run: npm run test:integration
         env:
           WORDPRESS_VERSION: ${{ matrix.wordpress }}
+          WESPER_GUTENBERG: ${{ matrix.gutenberg }}
+          WESPER_PROOF_DIR: ${{ matrix.proof }}
+
+      - name: Check real snapshots with Block Runner and the previous V1 reader
+        if: matrix.proof
+        run: npm run example:consumer-proof
+        env:
+          WESPER_PROOF_DIR: ${{ matrix.proof }}

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { collect, sourceHash, stringifyManifest } from '../index.js';
+import { checkTokenReference, focusContext, collect, sourceHash, stringifyManifest } from '../index.js';
 import { COLLECTOR_VERSION } from './normalize.js';
 
 interface FetchStub {
@@ -68,6 +68,9 @@ function defaultRoutes(url: string): FetchStub | undefined {
       ],
     };
   }
+  if (path.includes('/wp/v2/taxonomies')) {
+    return { body: { topic: { slug: 'topic', name: 'Topics', types: ['post', 'page'], hierarchical: true } } };
+  }
   if (path.includes('/wp/v2/types')) {
     return {
       body: {
@@ -98,7 +101,7 @@ describe('REST collector', () => {
 
     expect(context.provenance.collector).toBe('rest');
     expect(context.provenance.collectorVersion).toBe(COLLECTOR_VERSION);
-    expect(context.theme?.tokens?.colors[0]).toMatchObject({
+    expect(context.theme?.layerPresets?.[0]).toMatchObject({
       id: 'color:primary', kind: 'color', slug: 'primary', value: '#0057ff', origin: 'unknown',
       references: { cssCustomProperty: '--wp--preset--color--primary', cssValue: 'var(--wp--preset--color--primary)', blockStyle: 'var:preset|color|primary' },
     });
@@ -115,14 +118,45 @@ describe('REST collector', () => {
       hierarchical: false,
       supports: { title: true, editor: true },
     });
-    expect(context.contentModel?.postTypes[0]?.fields.map((field) => field.name)).toEqual(['date', 'link', 'modified']);
-    expect(context.contentModel?.postTypes[0]?.fields.every((field) => !field.bindable)).toBe(true);
+    expect(context.contentModel?.postTypes[0]?.fields).toEqual([]);
+    expect(context.warnings).toContainEqual(expect.objectContaining({ surface: 'contentModel', coverage: 'partial' }));
     expect(context.patterns?.items.map((item) => item.name)).toEqual(['core/hero']);
     // Several REST surfaces are intentionally unavailable over core endpoints.
     // Their informational warnings still make the evidence partial.
     expect(context.provenance.partial).toBe(true);
     expect(JSON.stringify(context.warnings)).not.toContain('get-site-context');
   });
+
+  it('preserves observed REST routes independently of registration names', async () => {
+    stubFetch((url) => {
+      if (url.includes('/taxonomies')) return { body: { topic: { slug: 'topic', types: ['book'], rest_base: 'topics', rest_namespace: 'library/v1' } } };
+      if (url.includes('/types')) return { body: { book: { rest_base: 'books', rest_namespace: 'library/v1' }, note: { rest_base: 'bad route' } } };
+      return defaultRoutes(url);
+    });
+    const { contentModel } = await collect({ collector: 'rest', wpUrl: 'https://example.test' });
+    expect(contentModel?.postTypes[0]).toMatchObject({ name: 'book', restBase: 'books', restNamespace: 'library/v1' });
+    expect(contentModel?.postTypes[1]).not.toHaveProperty('restBase');
+    expect(contentModel?.taxonomies?.[0]).toMatchObject({ name: 'topic', restBase: 'topics', restNamespace: 'library/v1' });
+  });
+
+  it('retains REST-visible taxonomy associations without inferring public status or ownership', async () => {
+    stubFetch(defaultRoutes);
+    const context = await collect({ collector: 'rest', wpUrl: 'https://example.test' });
+    expect(context.contentModel?.taxonomies).toEqual([
+      { name: 'topic', label: 'Topics', objectTypes: ['page', 'post'], hierarchical: true, showInRest: true },
+    ]);
+    expect(context.warnings).toContainEqual(expect.objectContaining({ surface: 'contentModel.taxonomies', coverage: 'partial' }));
+  });
+
+  it.each([{ body: {}, status: 403, ok: false }, { body: { topic: { slug: 'topic' } } }])(
+    'isolates denied or invalid taxonomy evidence', async (failure) => {
+      stubFetch((url) => url.includes('/taxonomies') ? failure : defaultRoutes(url));
+      const context = await collect({ collector: 'rest', wpUrl: 'https://example.test' });
+      expect(context.contentModel?.postTypes[0]?.name).toBe('post');
+      expect(context.contentModel?.taxonomies).toBeUndefined();
+      expect(context.warnings).toContainEqual(expect.objectContaining({ surface: 'contentModel.taxonomies', coverage: 'unavailable' }));
+    },
+  );
 
   it('rejects strict REST collection when binding evidence is unavailable', async () => {
     stubFetch(defaultRoutes);
@@ -132,6 +166,13 @@ describe('REST collector', () => {
     ).rejects.toMatchObject({
       code: 'WESPER_STRICT_POLICY',
       message: expect.stringContaining('bindings (unavailable)'),
+    });
+  });
+
+  it('rejects an unusable taxonomy-only response when the types endpoint failed', async () => {
+    stubFetch((url) => url.includes('/taxonomies') ? defaultRoutes(url) : undefined);
+    await expect(collect({ collector: 'rest', wpUrl: 'https://example.test' })).rejects.toMatchObject({
+      code: 'WESPER_TRANSPORT',
     });
   });
 
@@ -150,6 +191,14 @@ describe('REST collector', () => {
     const context = await collect({ collector: 'rest', wpUrl: 'https://example.test', wpUser: 'u', wpAppPassword: 'p' });
 
     expect(context.theme?.settingsOrigin).toBe('theme');
+    expect(context.theme?.tokens?.presets).toEqual([]);
+    expect(checkTokenReference(context, { kind: 'color', slug: 'user-only' }).status).toBe('unknown');
+    expect(checkTokenReference(context, { kind: 'color', slug: 'primary' }).reasons[0]).toMatchObject({
+      coverage: 'partial', evidence: expect.arrayContaining(['theme.layerPresets']),
+    });
+    expect(focusContext(context, { tokenKinds: ['color'] })).toMatchObject({
+      settingsOrigin: 'theme', coverage: { nativeTokens: 'partial' }, tokens: [{ slug: 'primary' }],
+    });
   });
 
   it('publishes bounded collection metrics through the manifest contract', async () => {
@@ -160,7 +209,7 @@ describe('REST collector', () => {
     expect(context.provenance.collectionMetrics).toMatchObject({
       latencyMs: expect.any(Number),
       responseBytes: expect.any(Number),
-      requests: 6,
+      requests: 7,
     });
     expect(context.provenance.collectionMetrics?.latencyMs).toBeGreaterThanOrEqual(0);
     expect(context.provenance.collectionMetrics?.responseBytes).toBeGreaterThan(0);
@@ -284,8 +333,22 @@ describe('REST collector', () => {
 
     expect(context.patterns).toBeUndefined();
     expect(context.warnings.map((warning) => warning.code)).toContain('patterns.rest_unavailable');
-    expect(context.theme?.tokens?.colors[0]).toMatchObject({ id: 'color:primary', value: '#0057ff' });
+    expect(context.theme?.layerPresets?.[0]).toMatchObject({ id: 'color:primary', value: '#0057ff' });
     expect(context.blocks?.types.length).toBe(2);
+  });
+
+  it('isolates malformed nested presets and suppresses broken overrides', async () => {
+    const settings = { color: { palette: {
+      theme: [{ slug: 'good', color: '#fff' }, { slug: 'broken', color: '#000' }],
+      custom: [null, { slug: 1, color: '#111' }, { slug: 'broken' }],
+    } }, typography: { fontSizes: { theme: 42 } } };
+    stubFetch((url) => url.includes('/global-styles/') ? { body: { settings } } : defaultRoutes(url));
+    const context = await collect({ collector: 'rest', wpUrl: 'https://example.test' });
+    expect(context.blocks?.types).toHaveLength(2);
+    expect(context.contentModel?.postTypes[0]?.name).toBe('post');
+    expect(context.theme?.layerPresets?.map((token) => token.slug)).toEqual(['good']);
+    expect(context.warnings.filter((warning) => warning.code === 'theme.invalid_preset').map((warning) => warning.surface))
+      .toEqual(['theme.tokens.presets.color', 'theme.tokens.presets.font-size']);
   });
 
   it('retains active-theme metadata when its dependent settings request fails', async () => {
@@ -323,6 +386,25 @@ describe('REST collector', () => {
     expect(context.blocks).toBeUndefined();
     expect(context.theme?.stylesheet).toBe('twentytwentyfive');
     expect(context.warnings).toContainEqual(expect.objectContaining({ code: 'blocks.rest_unavailable', reason: 'malformed_response' }));
+  });
+
+  it('combines both style formats without fabricating defaults or choosing between conflicts', async () => {
+    const styles = [
+      { name: 'fill', label: 'Fill', isDefault: true }, { name: 'outline' },
+      { name: 'extra', is_default: false }, { name: 'fill', label: 'Fill' },
+      { name: 'other', is_default: false }, { name: 'other', isDefault: true },
+    ];
+    stubFetch((url) => url.includes('/block-types')
+      ? { body: [{ name: 'core/button', attributes: {}, supports: {}, styles }] } : defaultRoutes(url));
+    const read = () => collect({ collector: 'rest', wpUrl: 'https://example.test' });
+    const context = await read();
+    expect(context.blocks?.types[0]?.styles).toEqual([
+      { name: 'extra', isDefault: false }, { name: 'fill', label: 'Fill', isDefault: true },
+      { name: 'other' }, { name: 'outline' },
+    ]);
+    expect(context.warnings).toContainEqual(expect.objectContaining({ code: 'blocks.style_conflict' }));
+    styles.reverse();
+    expect((await read()).provenance.sourceHash).toBe(context.provenance.sourceHash);
   });
 
   it('discards blocks when present optional style evidence is malformed', async () => {
@@ -581,10 +663,10 @@ describe('REST collector', () => {
 
     const context = await collect({ collector: 'rest', wpUrl: 'https://example.test/subdir' });
 
-    expect(prettyRequests).toBe(6);
-    expect(routeFallbacks).toBe(6);
+    expect(prettyRequests).toBe(7);
+    expect(routeFallbacks).toBe(7);
     expect(context.blocks?.types).toHaveLength(2);
-    expect(context.provenance.collectionMetrics?.requests).toBe(12);
+    expect(context.provenance.collectionMetrics?.requests).toBe(14);
   });
 
   it('falls back to same-origin rest_route requests when a plain permalink returns HTML', async () => {
@@ -600,9 +682,9 @@ describe('REST collector', () => {
 
     const context = await collect({ collector: 'rest', wpUrl: 'https://example.test/subdir' });
 
-    expect(routeFallbacks).toBe(6);
+    expect(routeFallbacks).toBe(7);
     expect(context.blocks?.types).toHaveLength(2);
-    expect(context.provenance.collectionMetrics?.requests).toBe(12);
+    expect(context.provenance.collectionMetrics?.requests).toBe(14);
   });
 
   it('redacts secrets from collected settings', async () => {

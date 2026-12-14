@@ -8,8 +8,9 @@ compose="$root/integration/wordpress/compose.yml"
 version_tag=$(printf '%s' "${WORDPRESS_VERSION:-6_5_5}" | tr '.' '_')
 project="wesper-contract-${version_tag}-$$"
 port="${WESPER_WORDPRESS_PORT:-18080}"
-cleanup() { docker compose -p "$project" -f "$compose" down --volumes --remove-orphans >/dev/null 2>&1 || true; }
-trap cleanup EXIT INT TERM
+cleanup() { docker compose -p "$project" -f "$compose" down --volumes --remove-orphans; }
+trap cleanup EXIT
+trap 'exit 1' INT TERM
 
 docker compose -p "$project" -f "$compose" up -d --wait --wait-timeout 120
 for attempt in $(seq 1 45); do
@@ -26,6 +27,16 @@ wp rewrite structure '/%postname%/' --hard
 wp eval "wp_mkdir_p( WP_PLUGIN_DIR . '/wesper-contract' ); copy( '/fixtures/wesper-contract.php', WP_PLUGIN_DIR . '/wesper-contract/wesper-contract.php' );"
 wp eval "wp_mkdir_p( WPMU_PLUGIN_DIR ); copy( '/fixtures/wesper-mu-contract.php', WPMU_PLUGIN_DIR . '/wesper-mu-contract.php' );"
 wp plugin activate wesper-contract
+if [ -n "${WESPER_GUTENBERG:-}" ]; then
+  archive="$root/build/gutenberg.24.6.0.zip"
+  mkdir -p "$root/build"
+  if [ ! -f "$archive" ]; then
+    curl -fsSL --retry 2 https://downloads.wordpress.org/plugin/gutenberg.24.6.0.zip -o "$archive"
+  fi
+  echo "07bacd144da5fc2a61430a390522c812f23bcd967310da2b1cae86cd35588b73  $archive" | shasum -a 256 -c -
+  docker compose -p "$project" -f "$compose" cp "$archive" wpcli:/tmp/gutenberg.zip
+  wp plugin install /tmp/gutenberg.zip --activate
+fi
 # Application passwords are generated per disposable run and passed only in
 # process memory to the test. They are never committed or printed.
 app_password=$(wp user application-password create wesper wesper-contract --porcelain)

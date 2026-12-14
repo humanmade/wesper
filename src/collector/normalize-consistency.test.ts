@@ -36,7 +36,9 @@ describe('binding consistency warnings', () => {
     for (const collector of ['wp-cli', 'rest'] as const) {
       const context = normalize(fixture(), collector);
 
-      expect(context.warnings).toEqual([]);
+      expect(context.warnings.map(({ code }) => code)).toEqual(
+        collector === 'rest' ? ['theme.effective_tokens_unknown'] : [],
+      );
       expect(validate(context).ok).toBe(true);
       expect(context.provenance.sourceHash).toBe(sourceHash(context));
     }

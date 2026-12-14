@@ -9,7 +9,7 @@ import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { promisify } from 'node:util';
-import { collect, sourceHash, stringifyManifest, validate } from '../../src/index.js';
+import { checkTokenReference, lookupBlock, lookupField, summarize, collect, sourceHash, stringifyManifest, validate } from '../../src/index.js';
 import { coverageFor } from '../../src/warnings.js';
 
 const url = required('WESPER_TEST_URL');
@@ -159,6 +159,9 @@ assert.equal(permittedContractBlock.render?.isDynamic, true, 'REST reports WordP
 const coreTypes = await restJson('/wp-json/wp/v2/types?context=edit');
 const permittedBrief = permitted.contentModel?.postTypes.find((type) => type.name === 'wesper_brief');
 assert.deepEqual(permittedBrief?.supports, coreTypes.wesper_brief.supports, 'authenticated type supports match edit-context core evidence');
+assert.equal(permitted.contentModel?.postTypes.find((type) => type.name === 'post')?.restBase, 'posts');
+assert.equal(permittedBrief?.restNamespace, coreTypes.wesper_brief.rest_namespace);
+assert.equal(permitted.contentModel?.taxonomies?.find((taxonomy) => taxonomy.name === 'category')?.restBase, 'categories');
 assert.equal(permittedBrief?.public, undefined, 'REST viewability is not raw WordPress public registration');
 assert.equal(denied.contentModel?.postTypes.find((type) => type.name === 'wesper_brief')?.supports, undefined, 'anonymous view context does not invent support flags');
 const queryRoute = await collect({ collector: 'rest', wpUrl: `${url}/?rest_route=/`, wpUser: user, wpAppPassword: password });
@@ -189,8 +192,56 @@ assert.deepEqual(
 assert.deepEqual(first.blocks?.types.map((block) => block.name).sort(), coreBlocks.map((block: { name: string }) => block.name).sort());
 assert.equal(permitted.theme?.settingsOrigin, 'theme');
 assert.equal(permitted.provenance.partial, true, 'REST explicitly records unavailable native-only surfaces');
-assert.ok(permitted.theme?.tokens?.colors.some((token) => token.slug === 'wesper-theme-only'));
-assert.ok(!permitted.theme?.tokens?.colors.some((token) => token.slug === 'wesper-user-only'), 'REST is compared with its theme-only surface, not merged user settings');
+assert.ok(permitted.theme?.layerPresets?.some((token) => token.slug === 'wesper-theme-only'));
+assert.ok(!permitted.theme?.layerPresets?.some((token) => token.slug === 'wesper-user-only'), 'REST is compared with its theme-only surface, not merged user settings');
+
+assert.deepEqual(permitted.theme?.tokens?.presets, []);
+assert.equal(checkTokenReference(permitted, { kind: 'color', slug: 'wesper-user-only' }).status, 'unknown');
+assert.equal(lookupField(permitted, { postType: 'post', source: 'core/post-data', key: 'date' }).status, 'unknown');
+assert.equal(lookupBlock(first, 'wesper/absent').status, 'absent');
+const restTopic = permitted.contentModel?.taxonomies?.find((taxonomy) => taxonomy.name === 'wesper_topic');
+assert.deepEqual(restTopic?.objectTypes, ['wesper_brief']);
+assert.equal(restTopic?.owner, undefined);
+assert.equal(restTopic?.public, undefined);
+for (const context of [first, permitted]) {
+  const button = context.blocks?.types.find((block) => block.name === 'core/button');
+  assert.deepEqual(button?.styles?.map((style) => style.name), ['fill', 'outline', 'wesper-extra']);
+  assert.equal(button?.styles?.find((style) => style.name === 'fill')?.isDefault, true);
+  assert.equal(context.blocks?.types.find((block) => block.name === 'core/table')?.styles?.find((style) => style.name === 'regular')?.isDefault, true);
+}
+
+if (first.wordpress?.version?.startsWith('7.2')) {
+  assert.deepEqual(first.bindings?.supportedAttributes['core/icon'], ['icon']);
+  assert.deepEqual(first.bindings?.supportedAttributes['core/list-item'], ['content']);
+  for (const context of [first, permitted]) {
+    const block = (name: string) => context.blocks!.types.find((entry) => entry.name === name)!;
+    assert.equal((block('core/math').attributes.latex as any).source, 'text');
+    assert.equal((block('core/playlist-track').attributes.src as any).role, 'content');
+    assert.ok(block('core/term-count').usesContext?.includes('termData'));
+    assert.equal((block('core/paragraph').supports.typography as any).textShadow, true);
+  }
+  for (const id of ['text-shadow:light', 'gradient:wesper-fade', 'shadow:wesper-deep',
+    'dimension:wesper-wide', 'aspect-ratio:wesper-wide', 'border-radius:wesper-round']) {
+    const token = first.theme?.additionalPresets?.find((entry) => entry.id === id);
+    assert.ok(token, `missing ${id}`);
+    const cssValue = presetCss.split(token.references.cssCustomProperty + ':')[1]?.split(';')[0]?.trim();
+    assert.equal(cssValue, token.value, `CSS value for ${id}`);
+  }
+  assert.deepEqual(first.theme?.duotones?.find((entry) => entry.slug === 'wesper-ink')?.colors, ['#112233', '#ffffff']);
+  assert.match(presetCss, /--wp--preset--color--wesper-shared:\s*#224466;/);
+  if (process.env.WESPER_GUTENBERG) {
+    assert.equal(first.plugins?.find((plugin) => plugin.slug === 'gutenberg/gutenberg.php')?.version, '24.6.0');
+    assert.ok(first.blocks?.types.find((block) => block.name === 'core/group')?.supports.transform);
+    assert.ok(summarize(first).blockOwners!.ambiguous > 0);
+  }
+}
+if (process.env.WESPER_PROOF_DIR) {
+  await mkdir(process.env.WESPER_PROOF_DIR, { recursive: true });
+  for (const context of [first, permitted]) {
+    await writeFile(join(process.env.WESPER_PROOF_DIR, context.provenance.collector + '.json'), stringifyManifest(context));
+  }
+}
+console.log('Observed fixture', summarize(first).counts, summarize(first).blockOwners);
 
 function required(name: string): string {
   const value = process.env[name];

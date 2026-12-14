@@ -29,6 +29,7 @@ add_action( 'init', static function (): void {
 		'label' => 'Wesper topics', 'public' => false, 'show_in_rest' => true,
 	) );
 
+	register_block_style( 'core/button', array( 'name' => 'wesper-extra', 'label' => 'Extra' ) );
 	wp_register_script( 'wesper-contract-view', false, array(), '1.0.0', true );
 	wp_register_style( 'wesper-contract-style', false, array(), '1.0.0' );
 	register_block_type( 'wesper/contract-child', array(
@@ -105,10 +106,20 @@ add_filter( 'wp_theme_json_data_theme', static function ( $theme_json ) {
 	return $theme_json->update_with( array(
 		'version' => 2,
 		'settings' => array(
-			'color' => array( 'palette' => array(
-				array( 'slug' => 'wesper-theme-only', 'name' => 'Theme only', 'color' => '#113355' ),
-				array( 'slug' => 'wesper-shared', 'name' => 'Theme shared', 'color' => '#112233' ),
-			) ),
+			'dimensions' => array(
+				'aspectRatios' => array( array( 'name' => 'Wide', 'slug' => 'wesper-wide', 'ratio' => '3/2' ) ),
+				'dimensionSizes' => array( array( 'name' => 'Wide', 'slug' => 'wesper-wide', 'size' => '42rem' ) ),
+			),
+			'border' => array( 'radiusSizes' => array( array( 'name' => 'Round', 'slug' => 'wesper-round', 'size' => '8px' ) ) ),
+			'shadow' => array( 'presets' => array( array( 'name' => 'Deep', 'slug' => 'wesper-deep', 'shadow' => '0 1px #000' ) ) ),
+			'color' => array(
+				'gradients' => array( array( 'name' => 'Fade', 'slug' => 'wesper-fade', 'gradient' => 'linear-gradient(red, blue)' ) ),
+				'duotone' => array( array( 'name' => 'Ink', 'slug' => 'wesper-ink', 'colors' => array( '#112233', '#ffffff' ) ) ),
+				'palette' => array(
+					array( 'slug' => 'wesper-theme-only', 'name' => 'Theme only', 'color' => '#113355' ),
+					array( 'slug' => 'wesper-shared', 'name' => 'Theme shared', 'color' => '#112233' ),
+				),
+			),
 			'typography' => array( 'fontSizes' => array(
 				array( 'slug' => 'wesper-shared', 'name' => 'Theme shared size', 'size' => '18px' ),
 			) ),

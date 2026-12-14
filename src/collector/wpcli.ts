@@ -277,16 +277,16 @@ foreach (WP_Block_Type_Registry::get_instance()->get_all_registered() as $name =
     $registered_styles = class_exists('WP_Block_Styles_Registry')
         ? array_values(WP_Block_Styles_Registry::get_instance()->get_registered_styles_for_block($name))
         : array();
-    $styles = !empty($registered_styles) ? $registered_styles : (array) (isset($block_type->styles) ? $block_type->styles : array());
+    $styles = array_merge((array) ($block_type->styles ?? array()), $registered_styles);
     foreach ($styles as $style) {
         if (!is_array($style) || !isset($style['name']) || !is_string($style['name']) || trim($style['name']) === '') {
             continue;
         }
-        $block_styles[] = array(
-            'name' => $style['name'],
-            'label' => isset($style['label']) ? $style['label'] : null,
-            'isDefault' => !empty($style['is_default']),
-        );
+        $entry = array('name' => $style['name']);
+        if (isset($style['label'])) $entry['label'] = $style['label'];
+        $default = $style['isDefault'] ?? $style['is_default'] ?? null;
+        if (is_bool($default)) $entry['isDefault'] = $default;
+        $block_styles[] = $entry;
     }
     $block_types[] = array(
         'name' => $name,

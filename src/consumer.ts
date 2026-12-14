@@ -1,4 +1,4 @@
-import type { ThemeToken, ThemeTokenKind } from './theme.js';
+import { additionalKinds, type ThemeToken, type ThemeTokenKind } from './theme.js';
 import type { BindingField, BlockType, ContextWarning, SiteContext } from './types.js';
 import { coverageFor, declaredWarningsFor, type CoverageStatus } from './warnings.js';
 
@@ -60,6 +60,7 @@ export interface FocusOptions {
  */
 export interface FocusedContext {
   kind: 'wesper.focused-context';
+  settingsOrigin?: NonNullable<SiteContext['theme']>['settingsOrigin'];
   derived: true;
   sourceManifestHash: string;
   selection: {
@@ -80,7 +81,7 @@ export interface FocusedContext {
 
 /** Look up an emitted native WordPress preset without reimplementing its reference syntax. */
 export function lookupNativeToken(context: SiteContext, reference: NativeTokenReference): LookupResult<ThemeToken> {
-  const evidence = nativeTokenCoverage(context);
+  const evidence = nativeTokenCoverage(context, reference.kind);
   const matches = nativeTokens(context).filter((token) => token.kind === reference.kind && token.slug === reference.slug);
   if (matches.length > 1) {
     return { status: 'unknown', coverage: 'partial', sourceManifestHash: context.provenance.sourceHash,
@@ -91,9 +92,36 @@ export function lookupNativeToken(context: SiteContext, reference: NativeTokenRe
 
 /** Look up a registered block type. */
 export function lookupBlock(context: SiteContext, name: string): LookupResult<BlockType> {
-  const evidence = surfaceEvidence(context, 'blocks');
   const value = context.blocks?.types.find((block) => block.name === name);
-  return lookupResult(context, evidence, value);
+  return lookupResult(context, blockRegistryCoverage(context, value?.name), value);
+}
+
+/** Registry membership survives gaps in individual block definitions.
+ * Keep unknown warning codes conservative and strict collection unchanged. */
+export function blockRegistryCoverage(context: SiteContext, name?: string): RegistryCoverage {
+  const evidence = surfaceEvidence(context, 'blocks');
+  const warnings = evidence.warnings.filter((warning) => {
+    if (warning.coverage !== 'partial') return true;
+    if (warning.code === 'blocks.owner_scan_incomplete' || warning.code === 'blocks.rest_legacy_metadata_unavailable') {
+      return name !== undefined;
+    }
+    if (warning.code === 'blocks.provides_context_attribute_missing' || warning.code === 'blocks.style_conflict') {
+      if (!warning.surface.startsWith('blocks.types.')) return true;
+      return name !== undefined && warning.surface.startsWith(`blocks.types.${name}.`);
+    }
+    return true;
+  });
+  const coverage = context.blocks && warnings.every((warning) => warning.coverage === 'complete')
+    ? 'complete' : evidence.coverage;
+  return { surface: 'blocks', coverage, warnings };
+}
+
+// Older REST collectors synthesised non-bindable core/post-data rows.
+// Keep the hashed document intact while excluding guesses from derived views.
+function observedFields(context: SiteContext, fields: BindingField[]): BindingField[] {
+  return context.provenance.collector === 'rest'
+    ? fields.filter((field) => field.source !== 'core/post-data' || field.bindable !== false)
+    : fields;
 }
 
 /** Look up a reported field, retaining its collector-provided binding arguments verbatim. */
@@ -103,12 +131,27 @@ export function lookupField(context: SiteContext, reference: FieldReference): Lo
   }
   const evidence = surfaceEvidence(context, 'contentModel');
   const fields = context.contentModel?.postTypes.find((postType) => postType.name === reference.postType)?.fields ?? [];
-  const value = fields.find((field) =>
+  const matches = observedFields(context, fields).filter((field) =>
     (reference.key === undefined || field.key === reference.key) &&
     (reference.name === undefined || field.name === reference.name) &&
     (reference.source === undefined || field.source === reference.source),
   );
-  return lookupResult(context, evidence, value);
+  // Field identities are unique within a source, not across sources.
+  const ambiguous = matches.length > 1;
+  const unmodelled = !matches.length && reference.source !== undefined &&
+    !['core/post-meta', 'core/post-data'].includes(reference.source) &&
+    context.bindings?.sources.some((source) => source.name === reference.source);
+  if (ambiguous || unmodelled) {
+    const warning: ContextWarning = {
+      code: ambiguous ? 'field.ambiguous' : 'field.unmodelled_source',
+      message: ambiguous ? 'Multiple sources match this field. Specify a binding source.'
+        : 'The registered source has no established post-field catalogue for this selector.',
+      surface: 'contentModel', severity: 'info', coverage: 'partial',
+    };
+    return { status: 'unknown', coverage: evidence.coverage === 'unavailable' ? 'unavailable' : 'partial',
+      sourceManifestHash: context.provenance.sourceHash, warnings: [...evidence.warnings, warning] };
+  }
+  return lookupResult(context, evidence, matches[0]);
 }
 
 /**
@@ -123,7 +166,7 @@ export function focusContext(context: SiteContext, options: FocusOptions = {}): 
   };
   const postTypes = (context.contentModel?.postTypes ?? [])
     .filter((postType) => selection.postTypes.includes(postType.name))
-    .map((postType) => ({ ...postType, fields: [...postType.fields].sort(compareFields) }))
+    .map((postType) => ({ ...postType, fields: [...observedFields(context, postType.fields)].sort(compareFields) }))
     .sort((left, right) => compare(left.name, right.name));
   const blocks = (context.blocks?.types ?? [])
     .filter((block) => selection.blocks.includes(block.name))
@@ -140,16 +183,25 @@ export function focusContext(context: SiteContext, options: FocusOptions = {}): 
     derived: true,
     sourceManifestHash: context.provenance.sourceHash,
     selection,
+    ...(selection.tokenKinds.length && context.theme?.settingsOrigin ? { settingsOrigin: context.theme.settingsOrigin } : {}),
     coverage: {
       postTypes: surfaceEvidence(context, 'contentModel').coverage,
       blocks: surfaceEvidence(context, 'blocks').coverage,
-      nativeTokens: nativeTokenCoverage(context).coverage,
+      nativeTokens: focusedTokenCoverage(context, selection.tokenKinds),
     },
     warnings,
     postTypes,
     blocks,
     tokens,
   };
+}
+
+function focusedTokenCoverage(context: SiteContext, kinds: ThemeTokenKind[]): RegistryCoverage['coverage'] {
+  if (!kinds.length) return nativeTokenCoverage(context).coverage;
+  const statuses = kinds.map((kind) => nativeTokenCoverage(context, kind).coverage);
+  if (statuses.every((status) => status === 'complete')) return 'complete';
+  if (statuses.every((status) => status === 'unavailable')) return 'unavailable';
+  return 'partial';
 }
 
 function lookupResult<T>(context: SiteContext, evidence: RegistryCoverage, value: T | undefined): LookupResult<T> {
@@ -171,11 +223,14 @@ function surfaceEvidence(context: SiteContext, surface: 'blocks' | 'contentModel
  * the legacy color/spacing/typography arrays are readable data, not evidence
  * that native references were collected.
  */
-export function nativeTokenCoverage(context: SiteContext): RegistryCoverage {
-  const warnings = declaredWarningsFor(context).filter(isNativeTokenWarning);
+export function nativeTokenCoverage(context: SiteContext, kind?: ThemeTokenKind): RegistryCoverage {
+  const warnings = tokenWarnings(context).filter((warning) => !kind ||
+    scopedWarningMatches(warning.surface, 'theme.tokens.presets', [kind]));
   const directUnavailable = warnings.some((warning) => warning.surface === 'theme.tokens' && warning.coverage === 'unavailable');
   const incomplete = warnings.some((warning) => warning.coverage === undefined || warning.coverage === 'partial' || warning.coverage === 'unavailable');
-  const observed = Array.isArray(context.theme?.tokens?.presets);
+  const observed = kind && additionalKinds.some((extra) => extra === kind)
+    ? Array.isArray(context.theme?.additionalPresets)
+    : Array.isArray(context.theme?.tokens?.presets);
   return {
     surface: 'theme.tokens',
     coverage: directUnavailable ? 'unavailable' : incomplete ? 'partial' : observed ? 'complete' : 'unavailable',
@@ -189,7 +244,10 @@ function isNativeTokenWarning(warning: ContextWarning): boolean {
 }
 
 function nativeTokens(context: SiteContext): ThemeToken[] {
-  return (context.theme?.tokens?.presets ?? []).filter(isThemeToken);
+  return [
+    ...(context.theme?.layerPresets ?? context.theme?.tokens?.presets ?? []),
+    ...(context.theme?.additionalPresets ?? []),
+  ].filter(isThemeToken);
 }
 
 function isThemeToken(value: unknown): value is ThemeToken {
@@ -199,8 +257,20 @@ function isThemeToken(value: unknown): value is ThemeToken {
     typeof token.value === 'string' && token.references !== undefined;
 }
 
+// Older REST manifests only flagged theme.settings. Derive the gap without
+// changing the hashed content or requiring new collectors to run again.
+function tokenWarnings(context: SiteContext): ContextWarning[] {
+  const warnings = declaredWarningsFor(context).filter(isNativeTokenWarning);
+  if ((context.provenance.collector === 'rest' || context.theme?.settingsOrigin === 'theme') &&
+      context.theme?.tokens?.presets && !warnings.some((warning) => warning.code === 'theme.effective_tokens_unknown')) {
+    warnings.push({ code: 'theme.effective_tokens_unknown', surface: 'theme.tokens', severity: 'info',
+      coverage: 'partial', message: 'Theme declarations exclude user overrides. Effective token values require merged settings.' });
+  }
+  return warnings;
+}
+
 function relevantWarnings(context: SiteContext, selection: FocusedContext['selection']): ContextWarning[] {
-  return declaredWarningsFor(context)
+  return [...declaredWarningsFor(context).filter((warning) => !isNativeTokenWarning(warning)), ...tokenWarnings(context)]
     .filter((warning) => warningAppliesToSelection(warning, selection))
     .slice()
     .sort((left, right) => compare(left.surface, right.surface) || compare(left.code, right.code) || compare(left.message, right.message));

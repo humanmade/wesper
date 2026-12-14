@@ -1,59 +1,113 @@
 import type { ContextWarning } from './types.js';
 
-interface ThemeJsonSettings {
-  color?: { palette?: PresetCollection<{ slug?: string; name?: string; color?: string }> };
-  typography?: { fontFamilies?: PresetCollection<{ slug?: string; name?: string; fontFamily?: string }>; fontSizes?: PresetCollection<{ slug?: string; name?: string; size?: string; fluid?: unknown }> };
-  spacing?: { spacingSizes?: PresetCollection<{ slug?: string; name?: string; size?: string }> };
+export const additionalKinds = ['gradient', 'shadow', 'text-shadow', 'aspect-ratio', 'border-radius', 'dimension'] as const;
+export type ThemeTokenKind = 'color' | 'font-family' | 'font-size' | 'spacing' | typeof additionalKinds[number];
+export interface DuotonePreset {
+  slug: string;
+  label?: string;
+  colors: string[];
+  origin: ThemeTokenOrigin;
 }
-type PresetCollection<T> = T[] | Record<string, T[]>;
-export type ThemeTokenKind = 'color' | 'font-family' | 'font-size' | 'spacing';
 export type ThemeTokenOrigin = 'core' | 'theme' | 'user' | 'unknown';
 export type ThemeTokenValueSource = 'resolved' | 'declared';
 export interface ThemeToken { id: string; kind: ThemeTokenKind; slug: string; label?: string; value: string; valueSource: ThemeTokenValueSource; origin: ThemeTokenOrigin; references: { cssCustomProperty: string; cssValue: string; blockStyle: string }; }
-export interface NormalizedThemeTokens { presets: ThemeToken[]; colors: ThemeToken[]; fontFamilies: ThemeToken[]; fontSizes: ThemeToken[]; spacing: ThemeToken[]; }
-
-/** Normalize effective presets. WordPress precedence is core < blocks < theme < user. */
-export function parseThemeJsonSettings(settings: unknown, fontSizeValues?: unknown): NormalizedThemeTokens {
-  const tokens: NormalizedThemeTokens = { presets: [], colors: [], fontFamilies: [], fontSizes: [], spacing: [] };
-  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return tokens;
-  const typed = settings as ThemeJsonSettings;
-  tokens.colors = effectiveTokens('color', presetEntries(typed.color?.palette), (entry) => entry.color);
-  tokens.fontFamilies = effectiveTokens('font-family', presetEntries(typed.typography?.fontFamilies), (entry) => entry.fontFamily);
-  tokens.fontSizes = effectiveTokens('font-size', presetEntries(typed.typography?.fontSizes, fontSizeValues), (entry, effectiveValue) => effectiveValue ?? entry.size, (_entry, effectiveValue) => effectiveValue !== undefined ? 'resolved' : 'declared');
-  tokens.spacing = effectiveTokens('spacing', presetEntries(typed.spacing?.spacingSizes), (entry) => entry.size);
-  tokens.presets = [...tokens.colors, ...tokens.fontFamilies, ...tokens.fontSizes, ...tokens.spacing].sort(byToken);
-  return tokens;
+export interface NormalizedThemeTokens {
+  presets: ThemeToken[];
+  colors: ThemeToken[];
+  fontFamilies: ThemeToken[];
+  fontSizes: ThemeToken[];
+  spacing: ThemeToken[];
+  additionalPresets: ThemeToken[];
+  duotones: DuotonePreset[];
 }
+
+type Preset = Record<string, unknown>;
+type Origin = { origin: ThemeTokenOrigin; precedence: number };
+
+function object(value: unknown): value is Preset {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+function text(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+/** Normalize one family at a time so a malformed entry cannot erase other registries. */
+export function parseThemeJsonSettings(
+  settings: unknown, fontSizeValues?: unknown, warnings: ContextWarning[] = [],
+): NormalizedThemeTokens {
+  const read = (kind: ThemeTokenKind, group: string, key: string, property: string) =>
+    effectivePresets(settings, group, key, kind, warnings, (entry, slug, origin, bucket, index) => {
+      const resolved = kind === 'font-size' && (bucket === undefined
+        ? arrayValue(fontSizeValues, index) : nestedArrayValue(fontSizeValues, bucket, index));
+      const value = text(resolved) ? resolved : entry[property];
+      if (!text(value)) return;
+      return makeToken(kind, slug, value, text(entry.name) ? entry.name : undefined, origin, text(resolved) ? 'resolved' : 'declared');
+    });
+  const colors = read('color', 'color', 'palette', 'color');
+  const fontFamilies = read('font-family', 'typography', 'fontFamilies', 'fontFamily');
+  const fontSizes = read('font-size', 'typography', 'fontSizes', 'size');
+  const spacing = read('spacing', 'spacing', 'spacingSizes', 'size');
+  const presets = [...colors, ...fontFamilies, ...fontSizes, ...spacing].sort(byToken);
+  // V1 readers use a closed four-kind registry. Keep new families adjacent
+  // to it in the manifest so those readers retain their original contract.
+  const additionalPresets = [
+    ...read('gradient', 'color', 'gradients', 'gradient'),
+    ...read('shadow', 'shadow', 'presets', 'shadow'),
+    ...read('text-shadow', 'typography', 'textShadowPresets', 'textShadow'),
+    ...read('aspect-ratio', 'dimensions', 'aspectRatios', 'ratio'),
+    ...read('border-radius', 'border', 'radiusSizes', 'size'),
+    ...read('dimension', 'dimensions', 'dimensionSizes', 'size'),
+  ].sort(byToken);
+  // WordPress generates duotone filters separately from scalar CSS variables.
+  const duotones = effectivePresets(settings, 'color', 'duotone', 'duotone', warnings, (entry, slug, origin) => {
+    if (!Array.isArray(entry.colors) || entry.colors.length < 2 || !entry.colors.every(text)) return;
+    return { slug, origin, colors: [...entry.colors], ...(text(entry.name) ? { label: entry.name } : {}) };
+  });
+  return { presets, colors, fontFamilies, fontSizes, spacing, additionalPresets, duotones };
+}
+
 export function themeWarnings(settings: unknown): ContextWarning[] {
   return !settings || typeof settings !== 'object' || Array.isArray(settings)
     ? [{ code: 'theme.settings_unavailable', severity: 'warning', surface: 'theme.settings', message: 'Theme settings could not be normalized.', coverage: 'partial' }]
     : [];
 }
-type PresetEntry<T> = { entry: T; origin: ThemeTokenOrigin; precedence: number; effectiveValue?: string };
-function presetEntries<T>(collection: PresetCollection<T> | undefined, values?: unknown): PresetEntry<T>[] {
-  if (Array.isArray(collection)) return collection.map((entry, index) => ({ entry, origin: 'unknown', precedence: 0, effectiveValue: arrayValue(values, index) }));
-  if (!collection || typeof collection !== 'object') return [];
-  return Object.entries(collection).flatMap(([bucket, entries]) => Array.isArray(entries)
-    ? entries.map((entry, index) => ({ entry, ...originForBucket(bucket), effectiveValue: nestedArrayValue(values, bucket, index) }))
-    : []);
+function effectivePresets<T>(
+  settings: unknown, group: string, key: string, kind: string, warnings: ContextWarning[],
+  parse: (entry: Preset, slug: string, origin: ThemeTokenOrigin, bucket: string | undefined, index: number) => T | undefined,
+): T[] {
+  if (!object(settings) || !Object.hasOwn(settings, group)) return [];
+  const section = settings[group];
+  const winners = new Map<string, { value: T | undefined; precedence: number }>();
+  let malformed = !object(section);
+  const collection = object(section) ? section[key] : undefined;
+  const visit = (entries: unknown, bucket?: string) => {
+    if (!Array.isArray(entries)) { malformed = true; return; }
+    const { origin, precedence }: Origin = originForBucket(bucket ?? '');
+    entries.forEach((entry, index) => {
+      if (!object(entry) || !text(entry.slug)) { malformed = true; return; }
+      const slug = normalizePresetSlug(entry.slug);
+      if (!slug) { malformed = true; return; }
+      const value = parse(entry, slug, origin, bucket, index);
+      if (value === undefined) malformed = true;
+      // Do not resurrect a lower-precedence declaration under a broken override.
+      const current = winners.get(slug);
+      if (!current || precedence >= current.precedence) winners.set(slug, { value, precedence });
+    });
+  };
+  if (object(collection)) {
+    for (const [bucket, entries] of Object.entries(collection)) visit(entries, bucket);
+  } else if (collection !== undefined) visit(collection);
+  if (malformed) warnings.push({
+    code: 'theme.invalid_preset', surface: `theme.tokens.presets.${kind}`,
+    message: `One or more ${kind} presets could not be normalized.`, severity: 'warning', coverage: 'partial',
+  });
+  return [...winners.keys()].sort(compareStrings).flatMap((slug) => {
+    const value = winners.get(slug)!.value;
+    return value === undefined ? [] : [value];
+  });
 }
-function effectiveTokens<T extends { slug?: string; name?: string }>(kind: ThemeTokenKind, entries: PresetEntry<T>[], valueFor: (entry: T, effectiveValue?: string) => string | undefined, valueSourceFor: (entry: T, effectiveValue?: string) => ThemeTokenValueSource = () => 'declared'): ThemeToken[] {
-  const winners = new Map<string, { token: ThemeToken; precedence: number }>();
-  for (const { entry, origin, precedence, effectiveValue } of entries) {
-    const value = valueFor(entry, effectiveValue);
-    if (!entry.slug || !value) continue;
-    const slug = normalizePresetSlug(entry.slug);
-    if (!slug) continue;
-    const candidate = makeToken(kind, slug, value, entry.name, origin, valueSourceFor(entry, effectiveValue));
-    const current = winners.get(candidate.id);
-    // Core's get_settings_values_by_slug() assigns each entry in source order,
-    // so the final declaration at the same origin owns the native reference.
-    if (!current || precedence >= current.precedence) {
-      winners.set(candidate.id, { token: candidate, precedence });
-    }
-  }
-  return [...winners.values()].map(({ token }) => token).sort(byToken);
-}
+
 function makeToken(kind: ThemeTokenKind, slug: string, value: string, label: string | undefined, origin: ThemeTokenOrigin, valueSource: ThemeTokenValueSource): ThemeToken {
   const cssCustomProperty = `--wp--preset--${kind}--${slug}`;
   return { id: `${kind}:${slug}`, kind, slug, ...(label ? { label } : {}), value, valueSource, origin, references: { cssCustomProperty, cssValue: `var(${cssCustomProperty})`, blockStyle: `var:preset|${kind}|${slug}` } };
