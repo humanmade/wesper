@@ -15,6 +15,19 @@ import {
 const HASH = 'sha256:0000000000000000000000000000000000000000000000000000000000000000';
 
 describe('consumer helpers', () => {
+  it('qualifies legacy REST evidence without rewriting the source manifest', () => {
+    const raw = rawFixture();
+    raw.provenance.collector = 'rest';
+    raw.theme.settingsOrigin = 'theme';
+    const context = parse(raw);
+    const before = JSON.stringify(context);
+    expect(lookupNativeToken(context, { kind: 'color', slug: 'custom' }).status).toBe('unknown');
+    expect(focusContext(context, { tokenKinds: ['color'] })).toMatchObject({
+      settingsOrigin: 'theme', coverage: { nativeTokens: 'partial' }, warnings: [{ code: 'theme.effective_tokens_unknown' }],
+    });
+    expect(JSON.stringify(context)).toBe(before);
+  });
+
   it('reports duplicate token identities as unknown in either input order', () => {
     const raw = rawFixture();
     raw.theme.tokens.presets.push({ ...raw.theme.tokens.presets[0], value: '#0000ff' });

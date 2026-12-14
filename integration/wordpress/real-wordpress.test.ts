@@ -189,8 +189,8 @@ assert.deepEqual(
 assert.deepEqual(first.blocks?.types.map((block) => block.name).sort(), coreBlocks.map((block: { name: string }) => block.name).sort());
 assert.equal(permitted.theme?.settingsOrigin, 'theme');
 assert.equal(permitted.provenance.partial, true, 'REST explicitly records unavailable native-only surfaces');
-assert.ok(permitted.theme?.tokens?.colors.some((token) => token.slug === 'wesper-theme-only'));
-assert.ok(!permitted.theme?.tokens?.colors.some((token) => token.slug === 'wesper-user-only'), 'REST is compared with its theme-only surface, not merged user settings');
+assert.ok(permitted.theme?.layerPresets?.some((token) => token.slug === 'wesper-theme-only'));
+assert.ok(!permitted.theme?.layerPresets?.some((token) => token.slug === 'wesper-user-only'), 'REST is compared with its theme-only surface, not merged user settings');
 
 function required(name: string): string {
   const value = process.env[name];

@@ -65,13 +65,21 @@ export function normalizeCollectorOutput(
     const settings = themeRaw.settings;
     const settingsAvailable = settings !== undefined && !Array.isArray(settings) && settings !== null && typeof settings === 'object';
     const { fontSizeValues: _fontSizeValues, ...themeEvidence } = themeRaw;
+    const parsed = settingsAvailable ? parseThemeJsonSettings(settings, themeRaw.fontSizeValues, warnings) : undefined;
+    const layerOnly = opts.collector === 'rest' && parsed;
+    if (layerOnly) warnings.push({
+      code: 'theme.effective_tokens_unknown', surface: 'theme.tokens', severity: 'info', coverage: 'partial',
+      message: 'Theme declarations exclude user overrides. Effective token values require merged settings.',
+    });
     collected.theme = {
       ...themeEvidence,
       // The core REST theme endpoint uses get_merged_data('theme'); WP-CLI's
       // wp_get_global_settings() also includes the custom/user layer.
       ...(settingsAvailable ? { settingsOrigin: opts.collector === 'rest' ? 'theme' : 'merged' } : {}),
       ...(settingsAvailable ? { themeJsonHash: sourceHash({ settings }) } : {}),
-      ...(settingsAvailable ? { tokens: parseThemeJsonSettings(settings, themeRaw.fontSizeValues, warnings) } : {}),
+      // Older readers fall back to raw settings if presets is omitted. An
+      // explicit empty match list and partial coverage prevent unsafe repairs.
+      ...(layerOnly ? { layerPresets: layerOnly.presets, tokens: { presets: [] } } : parsed ? { tokens: parsed } : {}),
       ...(settingsAvailable ? { settings } : {}),
     };
   }

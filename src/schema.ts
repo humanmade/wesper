@@ -261,6 +261,8 @@ export const siteContextSchema = z
             presets: z.array(nativeTokenSchema).optional(),
           })
           .optional(),
+        // A theme declaration can be overridden by user Global Styles.
+        layerPresets: z.array(nativeTokenSchema).optional(),
         settings: jsonValueSchema.optional(),
       })
       .passthrough()

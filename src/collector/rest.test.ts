@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { collect, sourceHash, stringifyManifest } from '../index.js';
+import { checkTokenReference, focusContext, collect, sourceHash, stringifyManifest } from '../index.js';
 import { COLLECTOR_VERSION } from './normalize.js';
 
 interface FetchStub {
@@ -101,7 +101,7 @@ describe('REST collector', () => {
 
     expect(context.provenance.collector).toBe('rest');
     expect(context.provenance.collectorVersion).toBe(COLLECTOR_VERSION);
-    expect(context.theme?.tokens?.colors[0]).toMatchObject({
+    expect(context.theme?.layerPresets?.[0]).toMatchObject({
       id: 'color:primary', kind: 'color', slug: 'primary', value: '#0057ff', origin: 'unknown',
       references: { cssCustomProperty: '--wp--preset--color--primary', cssValue: 'var(--wp--preset--color--primary)', blockStyle: 'var:preset|color|primary' },
     });
@@ -172,6 +172,14 @@ describe('REST collector', () => {
     const context = await collect({ collector: 'rest', wpUrl: 'https://example.test', wpUser: 'u', wpAppPassword: 'p' });
 
     expect(context.theme?.settingsOrigin).toBe('theme');
+    expect(context.theme?.tokens?.presets).toEqual([]);
+    expect(checkTokenReference(context, { kind: 'color', slug: 'user-only' }).status).toBe('unknown');
+    expect(checkTokenReference(context, { kind: 'color', slug: 'primary' }).reasons[0]).toMatchObject({
+      coverage: 'partial', evidence: expect.arrayContaining(['theme.layerPresets']),
+    });
+    expect(focusContext(context, { tokenKinds: ['color'] })).toMatchObject({
+      settingsOrigin: 'theme', coverage: { nativeTokens: 'partial' }, tokens: [{ slug: 'primary' }],
+    });
   });
 
   it('publishes bounded collection metrics through the manifest contract', async () => {
@@ -306,7 +314,7 @@ describe('REST collector', () => {
 
     expect(context.patterns).toBeUndefined();
     expect(context.warnings.map((warning) => warning.code)).toContain('patterns.rest_unavailable');
-    expect(context.theme?.tokens?.colors[0]).toMatchObject({ id: 'color:primary', value: '#0057ff' });
+    expect(context.theme?.layerPresets?.[0]).toMatchObject({ id: 'color:primary', value: '#0057ff' });
     expect(context.blocks?.types.length).toBe(2);
   });
 
@@ -319,7 +327,7 @@ describe('REST collector', () => {
     const context = await collect({ collector: 'rest', wpUrl: 'https://example.test' });
     expect(context.blocks?.types).toHaveLength(2);
     expect(context.contentModel?.postTypes[0]?.name).toBe('post');
-    expect(context.theme?.tokens?.colors.map((token) => token.slug)).toEqual(['good']);
+    expect(context.theme?.layerPresets?.map((token) => token.slug)).toEqual(['good']);
     expect(context.warnings.filter((warning) => warning.code === 'theme.invalid_preset').map((warning) => warning.surface))
       .toEqual(['theme.tokens.presets.color', 'theme.tokens.presets.font-size']);
   });

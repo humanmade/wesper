@@ -60,6 +60,7 @@ export interface FocusOptions {
  */
 export interface FocusedContext {
   kind: 'wesper.focused-context';
+  settingsOrigin?: NonNullable<SiteContext['theme']>['settingsOrigin'];
   derived: true;
   sourceManifestHash: string;
   selection: {
@@ -155,6 +156,7 @@ export function focusContext(context: SiteContext, options: FocusOptions = {}): 
     derived: true,
     sourceManifestHash: context.provenance.sourceHash,
     selection,
+    ...(selection.tokenKinds.length && context.theme?.settingsOrigin ? { settingsOrigin: context.theme.settingsOrigin } : {}),
     coverage: {
       postTypes: surfaceEvidence(context, 'contentModel').coverage,
       blocks: surfaceEvidence(context, 'blocks').coverage,
@@ -187,7 +189,7 @@ function surfaceEvidence(context: SiteContext, surface: 'blocks' | 'contentModel
  * that native references were collected.
  */
 export function nativeTokenCoverage(context: SiteContext): RegistryCoverage {
-  const warnings = declaredWarningsFor(context).filter(isNativeTokenWarning);
+  const warnings = tokenWarnings(context);
   const directUnavailable = warnings.some((warning) => warning.surface === 'theme.tokens' && warning.coverage === 'unavailable');
   const incomplete = warnings.some((warning) => warning.coverage === undefined || warning.coverage === 'partial' || warning.coverage === 'unavailable');
   const observed = Array.isArray(context.theme?.tokens?.presets);
@@ -204,7 +206,7 @@ function isNativeTokenWarning(warning: ContextWarning): boolean {
 }
 
 function nativeTokens(context: SiteContext): ThemeToken[] {
-  return (context.theme?.tokens?.presets ?? []).filter(isThemeToken);
+  return (context.theme?.layerPresets ?? context.theme?.tokens?.presets ?? []).filter(isThemeToken);
 }
 
 function isThemeToken(value: unknown): value is ThemeToken {
@@ -214,8 +216,20 @@ function isThemeToken(value: unknown): value is ThemeToken {
     typeof token.value === 'string' && token.references !== undefined;
 }
 
+// Older REST manifests only flagged theme.settings. Derive the gap without
+// changing the hashed content or requiring new collectors to run again.
+function tokenWarnings(context: SiteContext): ContextWarning[] {
+  const warnings = declaredWarningsFor(context).filter(isNativeTokenWarning);
+  if ((context.provenance.collector === 'rest' || context.theme?.settingsOrigin === 'theme') &&
+      context.theme?.tokens?.presets && !warnings.some((warning) => warning.code === 'theme.effective_tokens_unknown')) {
+    warnings.push({ code: 'theme.effective_tokens_unknown', surface: 'theme.tokens', severity: 'info',
+      coverage: 'partial', message: 'Theme declarations exclude user overrides. Effective token values require merged settings.' });
+  }
+  return warnings;
+}
+
 function relevantWarnings(context: SiteContext, selection: FocusedContext['selection']): ContextWarning[] {
-  return declaredWarningsFor(context)
+  return [...declaredWarningsFor(context).filter((warning) => !isNativeTokenWarning(warning)), ...tokenWarnings(context)]
     .filter((warning) => warningAppliesToSelection(warning, selection))
     .slice()
     .sort((left, right) => compare(left.surface, right.surface) || compare(left.code, right.code) || compare(left.message, right.message));

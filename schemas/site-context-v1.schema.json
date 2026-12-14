@@ -248,6 +248,12 @@
             }
           }
         },
+        "layerPresets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/__schema7"
+          }
+        },
         "settings": {
           "allOf": [
             {
