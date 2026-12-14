@@ -310,6 +310,20 @@ describe('REST collector', () => {
     expect(context.blocks?.types.length).toBe(2);
   });
 
+  it('isolates malformed nested presets and suppresses broken overrides', async () => {
+    const settings = { color: { palette: {
+      theme: [{ slug: 'good', color: '#fff' }, { slug: 'broken', color: '#000' }],
+      custom: [null, { slug: 1, color: '#111' }, { slug: 'broken' }],
+    } }, typography: { fontSizes: { theme: 42 } } };
+    stubFetch((url) => url.includes('/global-styles/') ? { body: { settings } } : defaultRoutes(url));
+    const context = await collect({ collector: 'rest', wpUrl: 'https://example.test' });
+    expect(context.blocks?.types).toHaveLength(2);
+    expect(context.contentModel?.postTypes[0]?.name).toBe('post');
+    expect(context.theme?.tokens?.colors.map((token) => token.slug)).toEqual(['good']);
+    expect(context.warnings.filter((warning) => warning.code === 'theme.invalid_preset').map((warning) => warning.surface))
+      .toEqual(['theme.tokens.presets.color', 'theme.tokens.presets.font-size']);
+  });
+
   it('retains active-theme metadata when its dependent settings request fails', async () => {
     stubFetch((url) => url.includes('/wp/v2/global-styles/themes/')
       ? { body: {}, ok: false, status: 403 }

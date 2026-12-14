@@ -71,7 +71,7 @@ export function normalizeCollectorOutput(
       // wp_get_global_settings() also includes the custom/user layer.
       ...(settingsAvailable ? { settingsOrigin: opts.collector === 'rest' ? 'theme' : 'merged' } : {}),
       ...(settingsAvailable ? { themeJsonHash: sourceHash({ settings }) } : {}),
-      ...(settingsAvailable ? { tokens: parseThemeJsonSettings(settings, themeRaw.fontSizeValues) } : {}),
+      ...(settingsAvailable ? { tokens: parseThemeJsonSettings(settings, themeRaw.fontSizeValues, warnings) } : {}),
       ...(settingsAvailable ? { settings } : {}),
     };
   }
