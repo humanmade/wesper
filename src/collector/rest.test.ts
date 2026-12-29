@@ -375,7 +375,18 @@ describe('REST collector', () => {
     }));
   });
 
+  it('keeps the REST block registry when a plugin supplies empty asset handles', async () => {
+    stubFetch((url) => url.includes('/wp/v2/block-types')
+      ? { body: [{ name: 'example/form', attributes: {}, supports: {}, script_handles: [''], style_handles: ['', 'form-style'] }] }
+      : defaultRoutes(url));
+
+    const context = await collect({ collector: 'rest', wpUrl: 'https://example.test' });
+    expect(context.blocks?.types[0]).toMatchObject({ name: 'example/form', assets: { scripts: [], styles: ['form-style'] } });
+  });
+
   it.each([
+    { blocks: [{ name: 'core/paragraph', attributes: {}, supports: {}, script_handles: ['', false] }] },
+    { blocks: [{ name: 'core/paragraph', attributes: {}, supports: {}, style_handles: [' '] }] },
     { blocks: [{ name: 'core/paragraph', attributes: 42, supports: {} }] },
     { blocks: [{ name: 'core/paragraph', attributes: {}, supports: {} }, { name: 'core/paragraph', attributes: {}, supports: {} }] },
   ])('discards only malformed block evidence', async ({ blocks }) => {

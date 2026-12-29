@@ -11,7 +11,7 @@ import { CONTEXT_VERSION, SCHEMA_URL, CollectionTransportError, type ContextWarn
  * independent of the package and manifest compatibility versions; bump it only
  * when the collector's observed/normalized output semantics change.
  */
-export const COLLECTOR_VERSION = '0.3.0';
+export const COLLECTOR_VERSION = '0.3.1';
 
 export function normalizeCollectorOutput(
   raw: Record<string, unknown>,
@@ -417,6 +417,12 @@ function mergeStyles(block: Record<string, unknown>, warnings: ContextWarning[])
   });
 }
 
+// Some plugins register an empty string for an unused asset. Leave other invalid values for validation.
+export function withoutEmptyAssetHandles(handles: unknown): unknown {
+  if (!Array.isArray(handles) || !handles.includes('')) return handles;
+  return handles.filter((handle) => handle !== '');
+}
+
 function sortBlocks(items: Array<Record<string, unknown>>, warnings: ContextWarning[]): Array<Record<string, unknown>> {
   return sortByName(items).map((block) => {
     const assets = recordOrUndefined(block.assets);
@@ -432,7 +438,7 @@ function sortBlocks(items: Array<Record<string, unknown>>, warnings: ContextWarn
       ...(Array.isArray(block.styles) ? { styles: mergeStyles(block, warnings) } : {}),
       ...(assets ? {
         assets: Object.fromEntries(
-          Object.entries(assets).map(([key, handles]) => [key, sortStrings(handles)]),
+          Object.entries(assets).map(([key, handles]) => [key, sortStrings(withoutEmptyAssetHandles(handles))]),
         ),
       } : {}),
     };

@@ -252,6 +252,20 @@ describe('WP-CLI collector', () => {
     });
   });
 
+  it('ignores empty block asset handles without losing the block or changing its hash', async () => {
+    const assets = { scripts: ['', 'form-z', '0', '', 'form-a'], styles: [''], viewScriptModules: ['', 'form/view'] };
+    const block = { name: 'example/form', attributes: {}, supports: {}, source: 'plugin', assets };
+    mockedOutput.blocks = { types: [block] };
+    const read = () => collect({ collector: 'wp-cli', wpPath: '/tmp/wp' });
+    const context = await read();
+    const clean = { scripts: ['0', 'form-a', 'form-z'], styles: [], viewScriptModules: ['form/view'] };
+    expect(context.blocks?.types[0]).toMatchObject({ name: block.name, assets: clean });
+    expect(context.provenance.partial).toBe(false);
+
+    mockedOutput.blocks = { types: [{ ...block, assets: clean }] };
+    expect((await read()).provenance.sourceHash).toBe(context.provenance.sourceHash);
+  });
+
   it('rejects URL userinfo before it enters WP-CLI argv', async () => {
     const password = 'synthetic-wpcli-app-password';
 

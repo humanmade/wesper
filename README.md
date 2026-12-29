@@ -225,6 +225,8 @@ The comparison uses synthetic fixtures and the published `block-runner@1.0.1` pa
 
 ## Versions and contribution
 
+Collector 0.3.1 ignores empty strings in block asset lists from WP-CLI and REST. The block and its valid handles stay in the manifest. Validation of saved manifests is unchanged.
+
 Wesper 0.6.0 uses collector semantics 0.3.0 and keeps `contextVersion: 1`. The additional preset families sit alongside the original registry so existing V1 readers can validate the document. New collection semantics change source hashes. Timestamps must include seconds.
 
 Wesper requires Node.js 22.12 or later, builds for Node 22, and CI checks Node 22 and 24. See [CONTRIBUTING.md](https://github.com/humanmade/wesper/blob/main/CONTRIBUTING.md) for setup and verification.

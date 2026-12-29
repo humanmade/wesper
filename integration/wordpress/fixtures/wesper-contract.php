@@ -42,8 +42,9 @@ add_action( 'init', static function (): void {
 		'uses_context'        => array( 'postId', 'postType' ),
 		'provides_context'    => array( 'wesper/itemId' => 'itemId' ),
 		'styles'              => array( array( 'name' => 'quiet', 'label' => 'Quiet', 'is_default' => true ) ),
+		'script_handles'      => array( '' ),
 		'view_script_handles' => array( 'wesper-contract-view' ),
-		'style_handles'       => array( 'wesper-contract-style' ),
+		'style_handles'       => array( '', 'wesper-contract-style' ),
 		'render_callback'     => static function ( array $attributes, string $content ): string {
 			return $content;
 		},

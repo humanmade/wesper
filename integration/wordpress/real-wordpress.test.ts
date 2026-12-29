@@ -68,6 +68,7 @@ assert.deepEqual(contractBlock.ancestor, ['core/group']);
 assert.deepEqual(contractBlock.usesContext, ['postId', 'postType']);
 assert.deepEqual(contractBlock.providesContext, { 'wesper/itemId': 'itemId' });
 assert.deepEqual(contractBlock.styles, [{ name: 'quiet', label: 'Quiet', isDefault: true }]);
+assert.deepEqual(contractBlock.assets?.scripts, []);
 assert.deepEqual(contractBlock.assets?.viewScripts, ['wesper-contract-view']);
 assert.deepEqual(contractBlock.assets?.styles, ['wesper-contract-style']);
 assert.equal(contractBlock.render?.isDynamic, true);
@@ -155,6 +156,8 @@ assert.ok(observedMethods.length > 0 && observedMethods.every((method) => method
 assert.ok(permitted.blocks?.types.length, 'authenticated REST exposes block types');
 const permittedContractBlock = permitted.blocks?.types.find((block) => block.name === 'wesper/contract-child');
 assert.ok(permittedContractBlock, 'authenticated REST exposes the synthetic block');
+assert.deepEqual(permittedContractBlock.assets?.scripts, []);
+assert.deepEqual(permittedContractBlock.assets?.styles, ['wesper-contract-style']);
 assert.equal(permittedContractBlock.render?.isDynamic, true, 'REST reports WordPress core dynamic-render evidence');
 const coreTypes = await restJson('/wp-json/wp/v2/types?context=edit');
 const permittedBrief = permitted.contentModel?.postTypes.find((type) => type.name === 'wesper_brief');
