@@ -1,4 +1,4 @@
-import { COLLECTOR_VERSION, normalizeCollectorOutput } from './normalize.js';
+import { COLLECTOR_VERSION, normalizeCollectorOutput, withoutEmptyAssetHandles } from './normalize.js';
 import { collectionControl, combineAbortSignals } from './control.js';
 import { assertNoUrlCredentials } from './safe.js';
 import { siteContextSchema } from '../schema.js';
@@ -260,7 +260,10 @@ function assetEvidence(block: Record<string, unknown>): Record<string, unknown> 
     ['editor_script_handles', 'editorScripts'], ['script_handles', 'scripts'], ['view_script_handles', 'viewScripts'], ['view_script_module_ids', 'viewScriptModules'], ['editor_style_handles', 'editorStyles'], ['style_handles', 'styles'], ['view_style_handles', 'viewStyles'],
   ];
   const assets: Record<string, unknown> = {};
-  for (const [source, target] of fields) if (hasOwn(block, source)) assets[target] = block[source];
+  // REST validates the block registry before shared normalization runs.
+  for (const [source, target] of fields) {
+    if (hasOwn(block, source)) assets[target] = withoutEmptyAssetHandles(block[source]);
+  }
   return Object.keys(assets).length > 0 ? { assets } : {};
 }
 function validatedSlice(value: Record<string, unknown>): Record<string, unknown> {
